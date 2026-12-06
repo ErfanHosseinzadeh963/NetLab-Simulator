@@ -5,10 +5,47 @@ from PySide6.QtWidgets import (
     QLineEdit,
 )
 
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QKeyEvent
+from PySide6.QtCore import Qt
 
 from src.cli.cli_parser import CLIParser
 from src.cli.device_config import DeviceConfig
+
+
+class TerminalInput(QLineEdit):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.history = []
+        self.history_index = 0
+
+    def keyPressEvent(self, event: QKeyEvent):
+        if event.key() == Qt.Key.Key_Up:
+            if self.history:
+                self.history_index = max(
+                    0, self.history_index - 1
+                )
+                self.setText(
+                    self.history[self.history_index]
+                )
+            return
+
+        if event.key() == Qt.Key.Key_Down:
+            if self.history:
+                self.history_index = min(
+                    len(self.history),
+                    self.history_index + 1
+                )
+
+                if self.history_index == len(self.history):
+                    self.clear()
+                else:
+                    self.setText(
+                        self.history[self.history_index]
+                    )
+            return
+
+        super().keyPressEvent(event)
 
 
 class TerminalWindow(QDialog):
@@ -37,8 +74,7 @@ class TerminalWindow(QDialog):
         self.output = QTextEdit()
         self.output.setReadOnly(True)
 
-        self.input = QLineEdit()
-        self.input.setPlaceholderText("Enter command...")
+        self.input = TerminalInput()
 
         font = QFont("Monospace", 11)
         font.setStyleHint(QFont.StyleHint.TypeWriter)
@@ -75,20 +111,28 @@ class TerminalWindow(QDialog):
             f"NetLab-Simulator Console - {self.config.hostname}"
         )
 
-        self.output.append("Type ? for available commands.\n")
+        self.output.append(
+            "Type ? for available commands.\n"
+        )
 
         self.show_prompt()
-
         self.input.setFocus()
 
     def show_prompt(self):
-        self.output.append(self.config.get_prompt())
+        self.output.append(
+            self.config.get_prompt()
+        )
 
     def execute_command(self):
         command = self.input.text().strip()
 
         if not command:
             return
+
+        self.input.history.append(command)
+        self.input.history_index = len(
+            self.input.history
+        )
 
         self.output.append(
             f"{self.config.get_prompt()}{command}"
@@ -100,4 +144,10 @@ class TerminalWindow(QDialog):
             self.output.append(result)
 
         self.input.clear()
+
+        self.setWindowTitle(
+            f"{self.config.hostname} - Console"
+        )
+
         self.show_prompt()
+        self.input.setFocus()
