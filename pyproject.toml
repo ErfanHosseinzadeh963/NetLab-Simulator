@@ -1,0 +1,25 @@
+[project]
+name = "netlab-simulator"
+version = "0.1.0"
+description = "A graphical network simulator for learning networking"
+authors = [
+    {name = "Erfan Hosseinzadeh",email = "erfan2864z.mxl@gmail.com"}
+]
+readme = "README.md"
+requires-python = ">=3.11,<3.16"
+dependencies = [
+    "pyside6 (>=6.12.1,<7.0.0)"
+]
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[dependency-groups]
+dev = [
+    "pytest (>=9.2.0,<10.0.0)",
+    "ruff (>=0.17.6,<0.18.0)"
+]
+
+[tool.poetry]
+package-mode = false
