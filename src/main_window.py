@@ -7,14 +7,13 @@ from PySide6.QtWidgets import (
 )
 
 from PySide6.QtGui import QAction
-from PySide6.QtCore import Qt
 
 from src.workspace import Workspace
 from src.device_panel import DevicePanel
+from src.cli.terminal import TerminalWindow
 
 
 class MainWindow(QMainWindow):
-
     def __init__(self):
         super().__init__()
 
@@ -80,16 +79,10 @@ class MainWindow(QMainWindow):
         self.create_toolbar()
         self.create_status_bar()
 
-    # ---------------------------------
-    # Workspace
-    # ---------------------------------
-
     def create_workspace(self):
-
         central_widget = QWidget()
 
         main_layout = QHBoxLayout(central_widget)
-
         main_layout.setContentsMargins(5, 5, 5, 5)
         main_layout.setSpacing(5)
 
@@ -100,21 +93,22 @@ class MainWindow(QMainWindow):
             self.workspace.add_device
         )
 
+        self.workspace.device_open_requested.connect(
+            self.open_device_terminal
+        )
+
         main_layout.addWidget(self.device_panel)
         main_layout.addWidget(self.workspace, 1)
 
         self.setCentralWidget(central_widget)
 
-    # ---------------------------------
-    # Menu bar
-    # ---------------------------------
-
     def create_menu(self):
-
         file_menu = self.menuBar().addMenu("File")
         edit_menu = self.menuBar().addMenu("Edit")
 
-        clear_action = QAction("Clear Workspace", self)
+        clear_action = QAction(
+            "Clear Workspace", self
+        )
 
         clear_action.triggered.connect(
             self.workspace.clear_workspace
@@ -123,7 +117,9 @@ class MainWindow(QMainWindow):
         exit_action = QAction("Exit", self)
         exit_action.triggered.connect(self.close)
 
-        delete_action = QAction("Delete Selected", self)
+        delete_action = QAction(
+            "Delete Selected", self
+        )
 
         delete_action.triggered.connect(
             self.workspace.delete_selected
@@ -135,14 +131,8 @@ class MainWindow(QMainWindow):
 
         edit_menu.addAction(delete_action)
 
-    # ---------------------------------
-    # Toolbar
-    # ---------------------------------
-
     def create_toolbar(self):
-
         toolbar = QToolBar("Main Toolbar", self)
-
         toolbar.setMovable(False)
 
         self.addToolBar(toolbar)
@@ -159,9 +149,7 @@ class MainWindow(QMainWindow):
             self.workspace.clear_workspace
         )
 
-        # Cable tool
         self.cable_action = QAction("Cable", self)
-
         self.cable_action.setCheckable(True)
 
         self.cable_action.toggled.connect(
@@ -170,17 +158,10 @@ class MainWindow(QMainWindow):
 
         toolbar.addAction(self.delete_action)
         toolbar.addAction(self.clear_action)
-
         toolbar.addSeparator()
-
         toolbar.addAction(self.cable_action)
 
-    # ---------------------------------
-    # Status bar
-    # ---------------------------------
-
     def create_status_bar(self):
-
         status_bar = QStatusBar(self)
 
         self.setStatusBar(status_bar)
@@ -192,3 +173,7 @@ class MainWindow(QMainWindow):
         self.workspace.status_message.connect(
             status_bar.showMessage
         )
+
+    def open_device_terminal(self, device):
+        terminal = TerminalWindow(device, self)
+        terminal.exec()
