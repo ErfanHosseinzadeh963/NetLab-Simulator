@@ -3,10 +3,11 @@ from PySide6.QtWidgets import (
     QWidget,
     QHBoxLayout,
     QToolBar,
-    QStatusBar,
+    QStatusBar
 )
 
 from PySide6.QtGui import QAction
+from PySide6.QtCore import Qt
 
 from src.workspace import Workspace
 from src.device_panel import DevicePanel
@@ -17,12 +18,10 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
-        # Main window settings
         self.setWindowTitle("NetLab-Simulator")
         self.resize(1400, 850)
         self.setMinimumSize(1000, 650)
 
-        # Application style
         self.setStyleSheet("""
             QMainWindow {
                 background-color: #17212f;
@@ -66,13 +65,16 @@ class MainWindow(QMainWindow):
                 background-color: #344b62;
             }
 
+            QToolButton:checked {
+                background-color: #167c65;
+            }
+
             QStatusBar {
                 background-color: #202d3d;
                 color: white;
             }
         """)
 
-        # Create components in the correct order
         self.create_workspace()
         self.create_menu()
         self.create_toolbar()
@@ -87,6 +89,7 @@ class MainWindow(QMainWindow):
         central_widget = QWidget()
 
         main_layout = QHBoxLayout(central_widget)
+
         main_layout.setContentsMargins(5, 5, 5, 5)
         main_layout.setSpacing(5)
 
@@ -111,8 +114,8 @@ class MainWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("File")
         edit_menu = self.menuBar().addMenu("Edit")
 
-        # File actions
         clear_action = QAction("Clear Workspace", self)
+
         clear_action.triggered.connect(
             self.workspace.clear_workspace
         )
@@ -120,13 +123,12 @@ class MainWindow(QMainWindow):
         exit_action = QAction("Exit", self)
         exit_action.triggered.connect(self.close)
 
-        # Edit actions
         delete_action = QAction("Delete Selected", self)
+
         delete_action.triggered.connect(
             self.workspace.delete_selected
         )
 
-        # Add actions
         file_menu.addAction(clear_action)
         file_menu.addSeparator()
         file_menu.addAction(exit_action)
@@ -145,18 +147,33 @@ class MainWindow(QMainWindow):
 
         self.addToolBar(toolbar)
 
-        delete_action = QAction("Delete", self)
-        delete_action.triggered.connect(
+        self.delete_action = QAction("Delete", self)
+
+        self.delete_action.triggered.connect(
             self.workspace.delete_selected
         )
 
-        clear_action = QAction("Clear All", self)
-        clear_action.triggered.connect(
+        self.clear_action = QAction("Clear All", self)
+
+        self.clear_action.triggered.connect(
             self.workspace.clear_workspace
         )
 
-        toolbar.addAction(delete_action)
-        toolbar.addAction(clear_action)
+        # Cable tool
+        self.cable_action = QAction("Cable", self)
+
+        self.cable_action.setCheckable(True)
+
+        self.cable_action.toggled.connect(
+            self.workspace.set_cable_mode
+        )
+
+        toolbar.addAction(self.delete_action)
+        toolbar.addAction(self.clear_action)
+
+        toolbar.addSeparator()
+
+        toolbar.addAction(self.cable_action)
 
     # ---------------------------------
     # Status bar
@@ -170,4 +187,8 @@ class MainWindow(QMainWindow):
 
         status_bar.showMessage(
             "NetLab-Simulator | Ready"
+        )
+
+        self.workspace.status_message.connect(
+            status_bar.showMessage
         )
