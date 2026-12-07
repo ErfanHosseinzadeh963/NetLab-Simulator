@@ -4,23 +4,35 @@ from PySide6.QtWidgets import (
     QTextEdit,
     QLineEdit,
 )
-
-from PySide6.QtGui import QFont, QKeyEvent
+from PySide6.QtGui import QFont, QTextCursor
 from PySide6.QtCore import Qt
 
-from src.cli.cli_parser import CLIParser
 from src.cli.device_config import DeviceConfig
+from src.cli.cli_parser import CLIParser
 
 
 class TerminalInput(QLineEdit):
-    def __init__(self, parent=None):
-        super().__init__(parent)
+    def __init__(self, terminal):
+        super().__init__()
 
+        self.terminal = terminal
         self.history = []
         self.history_index = 0
 
-    def keyPressEvent(self, event: QKeyEvent):
-        if event.key() == Qt.Key.Key_Up:
+        self.setStyleSheet("""
+            QLineEdit {
+                background-color: #101820;
+                color: #55d6a5;
+                border: none;
+                padding: 8px;
+                font-size: 14px;
+            }
+        """)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+
+        if key == Qt.Key.Key_Up:
             if self.history:
                 self.history_index = max(
                     0, self.history_index - 1
@@ -30,7 +42,7 @@ class TerminalInput(QLineEdit):
                 )
             return
 
-        if event.key() == Qt.Key.Key_Down:
+        if key == Qt.Key.Key_Down:
             if self.history:
                 self.history_index = min(
                     len(self.history),
@@ -43,6 +55,10 @@ class TerminalInput(QLineEdit):
                     self.setText(
                         self.history[self.history_index]
                     )
+            return
+
+        if key == Qt.Key.Key_Tab:
+            self.terminal.autocomplete(self)
             return
 
         super().keyPressEvent(event)
@@ -64,23 +80,21 @@ class TerminalWindow(QDialog):
         self.parser = CLIParser(self.config)
 
         self.setWindowTitle(
-            f"{self.config.hostname} - Console"
+            f"NetLab-Simulator Console - {device.name}"
         )
 
         self.resize(750, 500)
+
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #101820;
+            }
+        """)
 
         layout = QVBoxLayout(self)
 
         self.output = QTextEdit()
         self.output.setReadOnly(True)
-
-        self.input = TerminalInput()
-
-        font = QFont("Monospace", 11)
-        font.setStyleHint(QFont.StyleHint.TypeWriter)
-
-        self.output.setFont(font)
-        self.input.setFont(font)
 
         self.output.setStyleSheet("""
             QTextEdit {
@@ -91,16 +105,17 @@ class TerminalWindow(QDialog):
             }
         """)
 
-        self.input.setStyleSheet("""
-            QLineEdit {
-                background-color: #202d3d;
-                color: white;
-                border: 1px solid #394b60;
-                padding: 10px;
-            }
-        """)
+        self.output.setFont(
+            QFont("Monospace", 11)
+        )
 
         layout.addWidget(self.output)
+
+        self.input = TerminalInput(self)
+        self.input.setFont(
+            QFont("Monospace", 11)
+        )
+
         layout.addWidget(self.input)
 
         self.input.returnPressed.connect(
@@ -108,7 +123,7 @@ class TerminalWindow(QDialog):
         )
 
         self.output.append(
-            f"NetLab-Simulator Console - {self.config.hostname}"
+            f"NetLab-Simulator Console - {self.config.device_type}"
         )
 
         self.output.append(
@@ -119,8 +134,16 @@ class TerminalWindow(QDialog):
         self.input.setFocus()
 
     def show_prompt(self):
-        self.output.append(
-            self.config.get_prompt()
+        self.output.moveCursor(
+            QTextCursor.MoveOperation.End
+        )
+
+        self.output.insertPlainText(
+            self.config.get_prompt() + " "
+        )
+
+        self.output.moveCursor(
+            QTextCursor.MoveOperation.End
         )
 
     def execute_command(self):
@@ -134,20 +157,97 @@ class TerminalWindow(QDialog):
             self.input.history
         )
 
-        self.output.append(
-            f"{self.config.get_prompt()}{command}"
+        self.output.moveCursor(
+            QTextCursor.MoveOperation.End
         )
+
+        self.output.insertPlainText(command + "\n")
 
         result = self.parser.execute(command)
 
         if result:
-            self.output.append(result)
+            self.output.insertPlainText(result)
 
-        self.input.clear()
+            # جدا کردن خروجی از Prompt بعدی
+            if not result.endswith("\n"):
+                self.output.insertPlainText("\n")
 
         self.setWindowTitle(
-            f"{self.config.hostname} - Console"
+            f"NetLab-Simulator Console - {self.config.hostname}"
         )
 
+        self.input.clear()
         self.show_prompt()
-        self.input.setFocus()
+
+    def autocomplete(self, input_field):
+        text = input_field.text()
+        cursor_position = input_field.cursorPosition()
+
+        before_cursor = text[:cursor_position]
+        parts = before_cursor.split()
+
+        if not parts:
+            return
+
+        commands = [
+            "enable",
+            "disable",
+            "configure",
+            "interface",
+            "hostname",
+            "show",
+            "exit",
+            "end",
+            "write",
+            "ip",
+            "no",
+            "shutdown",
+            "description",
+        ]
+
+        if len(parts) == 1:
+            matches = [
+                command for command in commands
+                if command.startswith(parts[0].lower())
+            ]
+
+            if len(matches) == 1:
+                replacement = matches[0]
+                input_field.setText(replacement + " ")
+                input_field.setCursorPosition(
+                    len(input_field.text())
+                )
+            return
+
+        if parts[0].lower() in ("int", "interface"):
+            if len(parts) == 2:
+                interfaces = [
+                    "GigabitEthernet",
+                    "FastEthernet",
+                    "Ethernet",
+                    "Vlan",
+                ]
+
+                matches = [
+                    interface for interface in interfaces
+                    if interface.lower().startswith(
+                        parts[1].lower()
+                    )
+                ]
+
+                if len(matches) == 1:
+                    prefix = parts[0] + " "
+                    input_field.setText(
+                        prefix + matches[0] + " "
+                    )
+
+                    input_field.setCursorPosition(
+                        len(input_field.text())
+                    )
+
+                elif len(matches) > 1:
+                    self.terminal.output.append(
+                        "\n" + "    ".join(matches)
+                    )
+
+                return
