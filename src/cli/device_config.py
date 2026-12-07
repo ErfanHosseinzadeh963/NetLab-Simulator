@@ -6,6 +6,7 @@ class DeviceConfig:
         self.enable_secret = None
         self.mode = "user"
         self.current_interface = None
+        self.auth_return_mode = "privileged"
 
         self.interfaces = {}
 
@@ -22,7 +23,11 @@ class DeviceConfig:
                 f"FastEthernet0/{i}"
                 for i in range(1, 9)
             ]
-            interface_names.append("Vlan1")
+            interface_names += [
+                "GigabitEthernet0/1",
+                "GigabitEthernet0/2",
+                "Vlan1",
+            ]
 
         else:
             interface_names = ["Ethernet0"]
@@ -36,6 +41,9 @@ class DeviceConfig:
             }
 
     def get_prompt(self):
+        if self.mode == "password":
+            return "Password:"
+
         if self.mode == "user":
             return f"{self.hostname}>"
 

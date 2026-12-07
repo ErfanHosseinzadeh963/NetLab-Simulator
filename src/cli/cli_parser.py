@@ -11,6 +11,15 @@ class CLIParser:
         if not command:
             return ""
 
+        # PASSWORD MODE
+        if self.config.mode == "password":
+            if command == self.config.enable_secret:
+                self.config.mode = "privileged"
+                return ""
+
+            self.config.mode = "user"
+            return "% Access denied"
+
         parts = command.split()
         cmd = parts[0].lower()
         mode = self.config.mode
@@ -40,6 +49,10 @@ class CLIParser:
         cmd = parts[0].lower()
 
         if cmd in ("enable", "en"):
+            if self.config.enable_secret:
+                self.config.mode = "password"
+                return "Password:"
+
             self.config.mode = "privileged"
             return ""
 
@@ -67,6 +80,7 @@ class CLIParser:
                     "Enter configuration commands, one per line. "
                     "End with CNTL/Z."
                 )
+
             return "% Incomplete command"
 
         if cmd == "exit":
@@ -132,12 +146,24 @@ class CLIParser:
             self.config.hostname = parts[1]
             return ""
 
-        if cmd == "enable":
-            if len(parts) >= 3 and parts[1].lower() == "secret":
+        # ENABLE SECRET / EN SEC
+        if cmd in ("enable", "en"):
+            if len(parts) >= 3 and parts[1].lower() in (
+                "secret",
+                "sec",
+            ):
                 self.config.enable_secret = " ".join(parts[2:])
                 return ""
 
             return "% Incomplete command"
+
+        # SHORT SECRET COMMAND
+        if cmd == "secret":
+            if len(parts) < 2:
+                return "% Incomplete command"
+
+            self.config.enable_secret = " ".join(parts[1:])
+            return ""
 
         if cmd in ("interface", "int"):
             if len(parts) < 2:
@@ -160,8 +186,9 @@ class CLIParser:
             return (
                 "hostname <name>\n"
                 "enable secret <password>\n"
+                "en sec <password>\n"
+                "secret <password>\n"
                 "interface <name>\n"
-                "do show running-config\n"
                 "end\n"
                 "exit"
             )
@@ -178,7 +205,6 @@ class CLIParser:
 
         interface = self.config.interfaces[interface_name]
 
-        # IP ADDRESS
         if cmd == "ip":
             if len(parts) < 2:
                 return "% Incomplete command"
@@ -228,12 +254,10 @@ class CLIParser:
 
             return "% Invalid input detected"
 
-        # SHUTDOWN / SH
         if cmd in ("shutdown", "sh"):
             interface["enabled"] = False
             return ""
 
-        # DESCRIPTION
         if cmd in ("description", "desc"):
             interface["description"] = " ".join(parts[1:])
             return ""
@@ -323,7 +347,6 @@ class CLIParser:
             lines.append("!")
 
         lines.append("end")
-
         return "\n".join(lines)
 
     # SHOW IP INTERFACE BRIEF
