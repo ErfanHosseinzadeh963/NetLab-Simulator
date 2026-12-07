@@ -35,6 +35,7 @@ class CLIParser:
 
         return "% Invalid input detected"
 
+    # USER MODE
     def execute_user(self, parts):
         cmd = parts[0].lower()
 
@@ -51,6 +52,7 @@ class CLIParser:
 
         return "% Invalid input detected"
 
+    # PRIVILEGED MODE
     def execute_privileged(self, parts):
         cmd = parts[0].lower()
 
@@ -67,7 +69,7 @@ class CLIParser:
                 )
             return "% Incomplete command"
 
-        if cmd in ("exit",):
+        if cmd == "exit":
             self.config.mode = "user"
             return ""
 
@@ -97,23 +99,29 @@ class CLIParser:
 
             return "% Invalid input detected"
 
+        # WRITE MEMORY / WR
         if cmd in ("write", "wr"):
-            if len(parts) > 1 and parts[1].lower() in ("memory", "mem"):
+            if len(parts) == 1:
                 return "Building configuration...\n[OK]"
-            return "% Incomplete command"
+
+            if parts[1].lower() in ("memory", "mem"):
+                return "Building configuration...\n[OK]"
+
+            return "% Invalid input detected"
 
         if cmd in ("help", "?"):
             return (
                 "configure terminal\n"
                 "show running-config\n"
                 "show ip interface brief\n"
-                "write memory\n"
+                "write memory / wr\n"
                 "disable\n"
                 "exit"
             )
 
         return "% Invalid input detected"
 
+    # GLOBAL CONFIGURATION MODE
     def execute_config(self, parts):
         cmd = parts[0].lower()
 
@@ -128,6 +136,7 @@ class CLIParser:
             if len(parts) >= 3 and parts[1].lower() == "secret":
                 self.config.enable_secret = " ".join(parts[2:])
                 return ""
+
             return "% Incomplete command"
 
         if cmd in ("interface", "int"):
@@ -159,6 +168,7 @@ class CLIParser:
 
         return "% Invalid input detected"
 
+    # INTERFACE CONFIGURATION MODE
     def execute_interface(self, parts):
         cmd = parts[0].lower()
         interface_name = self.config.current_interface
@@ -168,6 +178,7 @@ class CLIParser:
 
         interface = self.config.interfaces[interface_name]
 
+        # IP ADDRESS
         if cmd == "ip":
             if len(parts) < 2:
                 return "% Incomplete command"
@@ -187,6 +198,7 @@ class CLIParser:
 
                     interface["ip_address"] = str(ip)
                     interface["subnet_mask"] = str(mask)
+
                     return ""
 
                 except ValueError:
@@ -194,24 +206,35 @@ class CLIParser:
 
             return "% Invalid input detected"
 
+        # NO SHUTDOWN / NO SH
         if cmd == "no":
-            if len(parts) >= 2 and parts[1].lower() == "shutdown":
+            if len(parts) < 2:
+                return "% Incomplete command"
+
+            subcommand = parts[1].lower()
+
+            if subcommand in ("shutdown", "sh"):
                 interface["enabled"] = True
                 return ""
 
-            if len(parts) >= 3 and parts[1].lower() == "ip":
-                if parts[2].lower() in ("address", "add"):
-                    interface["ip_address"] = None
-                    interface["subnet_mask"] = None
-                    return ""
+            if (
+                subcommand == "ip"
+                and len(parts) >= 3
+                and parts[2].lower() in ("address", "add")
+            ):
+                interface["ip_address"] = None
+                interface["subnet_mask"] = None
+                return ""
 
             return "% Invalid input detected"
 
-        if cmd == "shutdown":
+        # SHUTDOWN / SH
+        if cmd in ("shutdown", "sh"):
             interface["enabled"] = False
             return ""
 
-        if cmd == "description":
+        # DESCRIPTION
+        if cmd in ("description", "desc"):
             interface["description"] = " ".join(parts[1:])
             return ""
 
@@ -228,8 +251,8 @@ class CLIParser:
         if cmd in ("help", "?"):
             return (
                 "ip address <ip> <mask>\n"
-                "no shutdown\n"
-                "shutdown\n"
+                "no shutdown / no sh\n"
+                "shutdown / sh\n"
                 "description <text>\n"
                 "do show running-config\n"
                 "exit"
@@ -237,6 +260,7 @@ class CLIParser:
 
         return "% Invalid input detected"
 
+    # INTERFACE NAME RESOLUTION
     def resolve_interface(self, parts):
         name = "".join(parts).lower()
 
@@ -263,6 +287,7 @@ class CLIParser:
 
         return None
 
+    # SHOW RUNNING CONFIG
     def show_running_config(self):
         lines = [
             "Building configuration...",
@@ -280,7 +305,9 @@ class CLIParser:
             lines.append(f"interface {name}")
 
             if interface["description"]:
-                lines.append(f" description {interface['description']}")
+                lines.append(
+                    f" description {interface['description']}"
+                )
 
             if interface["ip_address"]:
                 lines.append(
@@ -296,8 +323,10 @@ class CLIParser:
             lines.append("!")
 
         lines.append("end")
+
         return "\n".join(lines)
 
+    # SHOW IP INTERFACE BRIEF
     def show_ip_interface_brief(self):
         lines = [
             "Interface              IP-Address      OK? Method Status"
@@ -305,6 +334,7 @@ class CLIParser:
 
         for name, interface in self.config.interfaces.items():
             ip = interface["ip_address"] or "unassigned"
+
             status = (
                 "up" if interface["enabled"]
                 else "administratively down"
@@ -316,6 +346,7 @@ class CLIParser:
 
         return "\n".join(lines)
 
+    # SHOW VERSION
     def show_version(self):
         return (
             "NetLab-Simulator IOS-like CLI\n"
