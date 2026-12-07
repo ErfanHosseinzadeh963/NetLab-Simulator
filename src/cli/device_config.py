@@ -1,3 +1,8 @@
+import json
+import re
+from pathlib import Path
+
+
 class DeviceConfig:
     def __init__(self, device_type, hostname):
         self.device_type = device_type
@@ -7,6 +12,7 @@ class DeviceConfig:
         self.mode = "user"
         self.current_interface = None
         self.auth_return_mode = "privileged"
+        self.default_gateway = None
 
         self.interfaces = {}
 
@@ -20,10 +26,7 @@ class DeviceConfig:
 
         elif device_type == "Switch":
             interface_names = [
-                f"FastEthernet0/{i}"
-                for i in range(1, 9)
-            ]
-            interface_names += [
+                *(f"FastEthernet0/{i}" for i in range(1, 9)),
                 "GigabitEthernet0/1",
                 "GigabitEthernet0/2",
                 "Vlan1",
@@ -39,6 +42,84 @@ class DeviceConfig:
                 "description": "",
                 "enabled": False,
             }
+
+        safe_name = re.sub(
+            r"[^A-Za-z0-9_.-]",
+            "_",
+            hostname
+        )
+
+        self.startup_path = (
+            Path(__file__).resolve().parents[2]
+            / "configs"
+            / f"{device_type.lower()}_{safe_name}.json"
+        )
+
+        self.load_startup_config()
+
+    def to_dict(self):
+        return {
+            "device_type": self.device_type,
+            "hostname": self.hostname,
+            "enable_secret": self.enable_secret,
+            "default_gateway": self.default_gateway,
+            "interfaces": self.interfaces,
+        }
+
+    def save_startup_config(self):
+        self.startup_path.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        temp_path = self.startup_path.with_suffix(".tmp")
+
+        temp_path.write_text(
+            json.dumps(self.to_dict(), indent=4),
+            encoding="utf-8"
+        )
+
+        temp_path.replace(self.startup_path)
+
+    def load_startup_config(self):
+        if not self.startup_path.exists():
+            return
+
+        try:
+            data = json.loads(
+                self.startup_path.read_text(encoding="utf-8")
+            )
+
+            if data.get("device_type") != self.device_type:
+                return
+
+            self.hostname = data.get(
+                "hostname",
+                self.hostname
+            )
+
+            self.enable_secret = data.get("enable_secret")
+            self.default_gateway = data.get("default_gateway")
+
+            saved_interfaces = data.get("interfaces", {})
+
+            for name, saved in saved_interfaces.items():
+                if name in self.interfaces and isinstance(saved, dict):
+                    self.interfaces[name].update({
+                        key: saved.get(
+                            key,
+                            self.interfaces[name][key]
+                        )
+                        for key in (
+                            "ip_address",
+                            "subnet_mask",
+                            "description",
+                            "enabled",
+                        )
+                    })
+
+        except (OSError, ValueError, TypeError):
+            return
 
     def get_prompt(self):
         if self.mode == "password":
