@@ -2,8 +2,8 @@ import ipaddress
 
 
 class CLIParser:
-    def __init__(self, config):
-        self.config = config
+    def __init__(self, device_config):
+        self.config = device_config
 
     def execute(self, command):
         command = command.strip()
@@ -13,40 +13,45 @@ class CLIParser:
 
         parts = command.split()
         cmd = parts[0].lower()
+        mode = self.config.mode
 
-        if self.config.mode == "user":
-            return self.execute_user(command, parts)
+        if mode in ("config", "interface") and cmd == "do":
+            if len(parts) < 2:
+                return "% Incomplete command"
 
-        if self.config.mode == "privileged":
-            return self.execute_privileged(command, parts)
+            return self.execute_privileged(parts[1:])
 
-        if self.config.mode == "config":
-            return self.execute_config(command, parts)
+        if mode == "user":
+            return self.execute_user(parts)
 
-        if self.config.mode == "interface":
-            return self.execute_interface(command, parts)
+        if mode == "privileged":
+            return self.execute_privileged(parts)
 
-        return "% Invalid command"
+        if mode == "config":
+            return self.execute_config(parts)
 
-    def execute_user(self, command, parts):
+        if mode == "interface":
+            return self.execute_interface(parts)
+
+        return "% Invalid input detected"
+
+    def execute_user(self, parts):
         cmd = parts[0].lower()
 
         if cmd in ("enable", "en"):
             self.config.mode = "privileged"
             return ""
 
-        if command in ("?", "help"):
-            return self.show_help()
+        if cmd in ("show", "sh"):
+            if len(parts) > 1 and parts[1].lower() in ("version", "ver"):
+                return self.show_version()
 
-        if command == "show version":
-            return self.show_version()
-
-        if cmd == "exit":
-            return "Goodbye"
+        if cmd in ("help", "?"):
+            return "Commands: enable, show version, exit"
 
         return "% Invalid input detected"
 
-    def execute_privileged(self, command, parts):
+    def execute_privileged(self, parts):
         cmd = parts[0].lower()
 
         if cmd in ("disable", "dis"):
@@ -54,50 +59,62 @@ class CLIParser:
             return ""
 
         if cmd in ("configure", "conf", "con"):
-            if len(parts) >= 2 and parts[1].lower() in (
-                "terminal", "t"
-            ):
+            if len(parts) > 1 and parts[1].lower() in ("terminal", "t"):
                 self.config.mode = "config"
                 return (
-                    "Enter configuration commands, "
-                    "one per line. End with CNTL/Z."
+                    "Enter configuration commands, one per line. "
+                    "End with CNTL/Z."
                 )
+            return "% Incomplete command"
 
-        if command in ("?", "help"):
-            return self.show_help()
-
-        if command == "show version":
-            return self.show_version()
-
-        if command in (
-            "show ip interface brief",
-            "sh ip int br"
-        ):
-            return self.show_ip_interface_brief()
-
-        if command in (
-            "show running-config",
-            "show run",
-            "sh run"
-        ):
-            return self.show_running_config()
-
-        if cmd == "write":
-            if len(parts) > 1 and parts[1].lower() in (
-                "memory", "mem"
-            ):
-                return "Building configuration...\n[OK]"
-
-        if cmd == "exit":
+        if cmd in ("exit",):
             self.config.mode = "user"
             return ""
 
         if cmd == "end":
+            self.config.mode = "privileged"
             return ""
+
+        if cmd in ("show", "sh"):
+            if len(parts) < 2:
+                return "% Incomplete command"
+
+            sub = parts[1].lower()
+
+            if sub in ("running-config", "run"):
+                return self.show_running_config()
+
+            if sub in ("version", "ver"):
+                return self.show_version()
+
+            if (
+                sub == "ip"
+                and len(parts) >= 4
+                and parts[2].lower() in ("interface", "int")
+                and parts[3].lower() == "brief"
+            ):
+                return self.show_ip_interface_brief()
+
+            return "% Invalid input detected"
+
+        if cmd in ("write", "wr"):
+            if len(parts) > 1 and parts[1].lower() in ("memory", "mem"):
+                return "Building configuration...\n[OK]"
+            return "% Incomplete command"
+
+        if cmd in ("help", "?"):
+            return (
+                "configure terminal\n"
+                "show running-config\n"
+                "show ip interface brief\n"
+                "write memory\n"
+                "disable\n"
+                "exit"
+            )
 
         return "% Invalid input detected"
 
-    def execute_config(self, command, parts):
+    def execute_config(self, parts):
         cmd = parts[0].lower()
 
         if cmd == "hostname":
@@ -111,7 +128,6 @@ class CLIParser:
             if len(parts) >= 3 and parts[1].lower() == "secret":
                 self.config.enable_secret = " ".join(parts[2:])
                 return ""
-
             return "% Incomplete command"
 
         if cmd in ("interface", "int"):
@@ -127,147 +143,125 @@ class CLIParser:
             self.config.mode = "interface"
             return ""
 
-        if cmd == "end":
+        if cmd in ("exit", "end"):
             self.config.mode = "privileged"
-            self.config.current_interface = None
             return ""
 
-        if cmd == "exit":
-            self.config.mode = "privileged"
-            self.config.current_interface = None
-            return ""
-
-        if command in ("?", "help"):
-            return self.show_config_help()
+        if cmd in ("help", "?"):
+            return (
+                "hostname <name>\n"
+                "enable secret <password>\n"
+                "interface <name>\n"
+                "do show running-config\n"
+                "end\n"
+                "exit"
+            )
 
         return "% Invalid input detected"
 
-    def execute_interface(self, command, parts):
+    def execute_interface(self, parts):
         cmd = parts[0].lower()
+        interface_name = self.config.current_interface
 
-        interface = self.config.interfaces.get(
-            self.config.current_interface
-        )
+        if interface_name not in self.config.interfaces:
+            return "% Invalid interface"
 
-        if interface is None:
-            return "% Interface not found"
+        interface = self.config.interfaces[interface_name]
 
-        # IP ADDRESS
         if cmd == "ip":
-            if len(parts) >= 2 and parts[1].lower() in (
-                "address", "add"
-            ):
+            if len(parts) < 2:
+                return "% Incomplete command"
+
+            if parts[1].lower() in ("address", "add"):
                 if len(parts) != 4:
                     return "% Incomplete command"
 
-                ip = parts[2]
-                mask = parts[3]
-
                 try:
-                    ipaddress.IPv4Address(ip)
-                    network = ipaddress.IPv4Network(
-                        f"0.0.0.0/{mask}"
+                    ip = ipaddress.IPv4Address(parts[2])
+                    mask = ipaddress.IPv4Address(parts[3])
+
+                    ipaddress.IPv4Network(
+                        f"0.0.0.0/{mask}",
+                        strict=False
                     )
+
+                    interface["ip_address"] = str(ip)
+                    interface["subnet_mask"] = str(mask)
+                    return ""
+
                 except ValueError:
                     return "% Invalid IP address or subnet mask"
 
-                interface["ip_address"] = ip
-                interface["subnet_mask"] = mask
+            return "% Invalid input detected"
 
+        if cmd == "no":
+            if len(parts) >= 2 and parts[1].lower() == "shutdown":
+                interface["enabled"] = True
                 return ""
 
-            return "% Invalid input detected"
-
-        # NO COMMANDS
-        if cmd == "no":
-            if len(parts) >= 2:
-                option = parts[1].lower()
-
-                if option == "shutdown":
-                    interface["enabled"] = True
+            if len(parts) >= 3 and parts[1].lower() == "ip":
+                if parts[2].lower() in ("address", "add"):
+                    interface["ip_address"] = None
+                    interface["subnet_mask"] = None
                     return ""
 
-                if option == "ip" and len(parts) >= 3:
-                    if parts[2].lower() in ("address", "add"):
-                        interface["ip_address"] = None
-                        interface["subnet_mask"] = None
-                        return ""
-
             return "% Invalid input detected"
 
-        # SHUTDOWN
         if cmd == "shutdown":
             interface["enabled"] = False
             return ""
 
-        # DESCRIPTION
         if cmd == "description":
             interface["description"] = " ".join(parts[1:])
             return ""
 
-        # EXIT
         if cmd == "exit":
             self.config.mode = "config"
             self.config.current_interface = None
             return ""
 
-        # END
         if cmd == "end":
             self.config.mode = "privileged"
             self.config.current_interface = None
             return ""
 
-        if command in ("?", "help"):
-            return self.show_interface_help()
+        if cmd in ("help", "?"):
+            return (
+                "ip address <ip> <mask>\n"
+                "no shutdown\n"
+                "shutdown\n"
+                "description <text>\n"
+                "do show running-config\n"
+                "exit"
+            )
 
         return "% Invalid input detected"
 
     def resolve_interface(self, parts):
         name = "".join(parts).lower()
 
-        aliases = [
-            ("gigabitethernet", "GigabitEthernet"),
-            ("gig", "GigabitEthernet"),
-            ("gi", "GigabitEthernet"),
-            ("fastethernet", "FastEthernet"),
-            ("fast", "FastEthernet"),
-            ("fa", "FastEthernet"),
-            ("ethernet", "Ethernet"),
-            ("eth", "Ethernet"),
-            ("vlan", "Vlan"),
-        ]
+        aliases = {
+            "gigabitethernet": "gigabitethernet",
+            "gig": "gigabitethernet",
+            "gi": "gigabitethernet",
+            "fastethernet": "fastethernet",
+            "fast": "fastethernet",
+            "fa": "fastethernet",
+            "ethernet": "ethernet",
+            "eth": "ethernet",
+            "vlan": "vlan",
+        }
 
-        for alias, full_name in aliases:
+        for alias, full_name in aliases.items():
             if name.startswith(alias):
-                suffix = name[len(alias):]
+                name = full_name + name[len(alias):]
+                break
 
-                if suffix:
-                    interface_name = full_name + suffix
-
-                    if interface_name in self.config.interfaces:
-                        return interface_name
+        for interface_name in self.config.interfaces:
+            if interface_name.lower() == name:
+                return interface_name
 
         return None
-
-    def show_ip_interface_brief(self):
-        lines = [
-            "Interface              IP-Address      OK? Method Status"
-        ]
-
-        for name, data in self.config.interfaces.items():
-            ip = data["ip_address"] or "unassigned"
-
-            status = (
-                "up"
-                if data["enabled"]
-                else "administratively down"
-            )
-
-            lines.append(
-                f"{name:<22} {ip:<15} YES manual {status}"
-            )
-
-        return "\n".join(lines)
 
     def show_running_config(self):
         lines = [
@@ -276,30 +270,25 @@ class CLIParser:
             "Current configuration:",
             "!",
             f"hostname {self.config.hostname}",
-            "!",
+            "!"
         ]
 
         if self.config.enable_secret:
-            lines.extend([
-                "enable secret <configured>",
-                "!",
-            ])
+            lines.append("enable secret ********")
 
-        for name, data in self.config.interfaces.items():
+        for name, interface in self.config.interfaces.items():
             lines.append(f"interface {name}")
 
-            if data["description"]:
+            if interface["description"]:
+                lines.append(f" description {interface['description']}")
+
+            if interface["ip_address"]:
                 lines.append(
-                    f" description {data['description']}"
+                    f" ip address {interface['ip_address']} "
+                    f"{interface['subnet_mask']}"
                 )
 
-            if data["ip_address"]:
-                lines.append(
-                    f" ip address {data['ip_address']} "
-                    f"{data['subnet_mask']}"
-                )
-
-            if data["enabled"]:
+            if interface["enabled"]:
                 lines.append(" no shutdown")
             else:
                 lines.append(" shutdown")
@@ -309,45 +298,27 @@ class CLIParser:
         lines.append("end")
         return "\n".join(lines)
 
+    def show_ip_interface_brief(self):
+        lines = [
+            "Interface              IP-Address      OK? Method Status"
+        ]
+
+        for name, interface in self.config.interfaces.items():
+            ip = interface["ip_address"] or "unassigned"
+            status = (
+                "up" if interface["enabled"]
+                else "administratively down"
+            )
+
+            lines.append(
+                f"{name:<22} {ip:<15} YES manual {status}"
+            )
+
+        return "\n".join(lines)
+
     def show_version(self):
         return (
-            "NetLab-Simulator Virtual Network Device\n"
-            "Cisco IOS-like CLI Emulator\n"
-            f"Device: {self.config.device_type}\n"
-            f"Hostname: {self.config.hostname}\n"
-            "Software: NetLab OS 1.0"
-        )
-
-    def show_help(self):
-        return (
-            "Available commands:\n"
-            "  enable\n"
-            "  configure terminal\n"
-            "  show version\n"
-            "  show running-config\n"
-            "  show ip interface brief\n"
-            "  exit"
-        )
-
-    def show_config_help(self):
-        return (
-            "Global configuration commands:\n"
-            "  hostname NAME\n"
-            "  enable secret PASSWORD\n"
-            "  interface INTERFACE\n"
-            "  end\n"
-            "  exit"
-        )
-
-    def show_interface_help(self):
-        return (
-            "Interface configuration commands:\n"
-            "  ip address IP MASK\n"
-            "  ip add IP MASK\n"
-            "  no shutdown\n"
-            "  shutdown\n"
-            "  description TEXT\n"
-            "  no ip address\n"
-            "  exit\n"
-            "  end"
+            "NetLab-Simulator IOS-like CLI\n"
+            "Virtual network device\n"
+            "CLI emulator version 1.0"
         )
