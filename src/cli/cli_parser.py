@@ -93,7 +93,6 @@ class CLIParser:
             return ""
 
         if cmd == "end":
-            self.config.mode = "privileged"
             return ""
 
         return "% Invalid input detected"
@@ -153,23 +152,33 @@ class CLIParser:
         if interface is None:
             return "% Interface not found"
 
+        # IP ADDRESS
         if cmd == "ip":
-            if len(parts) >= 2 and parts[1].lower() == "address":
+            if len(parts) >= 2 and parts[1].lower() in (
+                "address", "add"
+            ):
                 if len(parts) != 4:
                     return "% Incomplete command"
 
+                ip = parts[2]
+                mask = parts[3]
+
                 try:
-                    ipaddress.IPv4Address(parts[2])
-                    ipaddress.IPv4Network(
-                        f"0.0.0.0/{parts[3]}"
+                    ipaddress.IPv4Address(ip)
+                    network = ipaddress.IPv4Network(
+                        f"0.0.0.0/{mask}"
                     )
                 except ValueError:
                     return "% Invalid IP address or subnet mask"
 
-                interface["ip_address"] = parts[2]
-                interface["subnet_mask"] = parts[3]
+                interface["ip_address"] = ip
+                interface["subnet_mask"] = mask
+
                 return ""
 
+            return "% Invalid input detected"
+
+        # NO COMMANDS
         if cmd == "no":
             if len(parts) >= 2:
                 option = parts[1].lower()
@@ -179,24 +188,30 @@ class CLIParser:
                     return ""
 
                 if option == "ip" and len(parts) >= 3:
-                    if parts[2].lower() == "address":
+                    if parts[2].lower() in ("address", "add"):
                         interface["ip_address"] = None
                         interface["subnet_mask"] = None
                         return ""
 
+            return "% Invalid input detected"
+
+        # SHUTDOWN
         if cmd == "shutdown":
             interface["enabled"] = False
             return ""
 
+        # DESCRIPTION
         if cmd == "description":
             interface["description"] = " ".join(parts[1:])
             return ""
 
+        # EXIT
         if cmd == "exit":
             self.config.mode = "config"
             self.config.current_interface = None
             return ""
 
+        # END
         if cmd == "end":
             self.config.mode = "privileged"
             self.config.current_interface = None
@@ -328,6 +343,7 @@ class CLIParser:
         return (
             "Interface configuration commands:\n"
             "  ip address IP MASK\n"
+            "  ip add IP MASK\n"
             "  no shutdown\n"
             "  shutdown\n"
             "  description TEXT\n"
