@@ -94,6 +94,11 @@ class CLIParser:
             "stat": "status",
             "span": "spanning-tree",
 
+            # CDP commands
+            "nei": "neighbors",
+            "neigh": "neighbors",
+            "det": "detail",
+
             # Interface
             "int": "interface",
             "gi": "gigabitethernet",
