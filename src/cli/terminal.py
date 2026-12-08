@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 
 from src.cli.device_config import DeviceConfig
 from src.cli.cli_parser import CLIParser
+from src.network_engine import NetworkEngine
 
 
 class TerminalInput(QLineEdit):
@@ -78,6 +79,8 @@ class TerminalWindow(QDialog):
 
         self.config = device.cli_config
         self.parser = CLIParser(self.config)
+        self.parser.device = device
+        self.parser.network_engine = NetworkEngine()
 
         self.setWindowTitle(
             f"NetLab-Simulator Console - {device.name}"

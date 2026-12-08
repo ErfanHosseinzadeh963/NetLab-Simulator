@@ -726,13 +726,40 @@ class CLIParser:
     # ==================================================
 
     def ping(self, address):
+        if not hasattr(self, "network_engine"):
+            return "% Network engine is not available."
+
         try:
-            ipaddress.IPv4Address(address)
+            result = self.network_engine.ping(
+                self.device,
+                address
+            )
 
-        except ipaddress.AddressValueError:
-            return "% Invalid IP address"
+            results = result["results"]
+            received = sum(1 for item in results if item["success"])
+            lost = len(results) - received
 
-        return (
-            f"PING {address}\n"
-            "% Topology-based ICMP is not implemented yet."
-        )
+            output = [
+                f"Pinging {result['destination']} with 32 bytes:",
+            ]
+
+            for index, item in enumerate(results, 1):
+                if item["success"]:
+                    output.append(
+                        f"Reply from {result['destination']}: "
+                        f"bytes=32 time={item['time_ms']}ms "
+                        f"TTL=128"
+                    )
+                else:
+                    output.append("Request timed out.")
+
+            output.extend([
+                "",
+                f"Packets: Sent = {len(results)}, "
+                f"Received = {received}, Lost = {lost}",
+            ])
+
+            return "\n".join(output)
+
+        except ValueError as error:
+            return f"% {error}"
