@@ -3,12 +3,10 @@ from ipaddress import IPv4Address, IPv4Interface
 
 
 class NetworkEngine:
-    """Topology-based ICMP simulation for PCs, switches and routers."""
 
     def _get_ip_configs(self, device):
         configs = []
 
-        # PC configuration
         if device.device_type == "PC":
             network = getattr(device, "network_config", {})
 
@@ -23,25 +21,33 @@ class NetworkEngine:
 
             return configs
 
-        # Router and Switch CLI interfaces
-        cli_config = getattr(device, "cli_config", None)
+        cli = getattr(device, "cli_config", None)
 
-        if cli_config is None:
-            return configs
+        if cli:
+            for interface in cli.interfaces.values():
+                ip = interface.get("ip_address")
+                mask = interface.get("subnet_mask")
 
-        for name, interface in cli_config.interfaces.items():
-            ip = interface.get("ip_address")
-            mask = interface.get("subnet_mask")
+                if not ip or not mask or not interface.get("enabled"):
+                    continue
 
-            if not ip or not mask or not interface.get("enabled"):
-                continue
-
-            try:
-                configs.append(IPv4Interface(f"{ip}/{mask}"))
-            except ValueError:
-                continue
+                try:
+                    configs.append(IPv4Interface(f"{ip}/{mask}"))
+                except ValueError:
+                    pass
 
         return configs
+
+    def _get_gateway(self, device):
+        if device.device_type == "PC":
+            return device.network_config.get("gateway")
+
+        cli = getattr(device, "cli_config", None)
+
+        if cli:
+            return cli.default_gateway
+
+        return None
 
     def _find_path(self, source, destination):
         queue = deque([[source]])
@@ -72,17 +78,7 @@ class NetworkEngine:
 
         return None
 
-    def _find_source_interface(self, source, destination_ip):
-        for interface in self._get_ip_configs(source):
-            if destination_ip in interface.network:
-                return interface
-
-        raise ValueError(
-            "Destination is outside the connected subnet. "
-            "Gateway-based routing is not implemented yet."
-        )
-
-    def _find_destination(self, source, destination_ip):
+    def _find_device(self, source, destination_ip):
         queue = deque([source])
         visited = {source}
 
@@ -90,7 +86,7 @@ class NetworkEngine:
             current = queue.popleft()
 
             for interface in self._get_ip_configs(current):
-                if str(interface.ip) == str(destination_ip):
+                if interface.ip == destination_ip:
                     if current is not source:
                         return current
 
@@ -101,16 +97,68 @@ class NetworkEngine:
                     else connection.source
                 )
 
-                if neighbor in visited:
-                    continue
-
-                if neighbor.device_type not in ("PC", "Switch", "Router"):
-                    continue
-
-                visited.add(neighbor)
-                queue.append(neighbor)
+                if neighbor not in visited:
+                    if neighbor.device_type in ("PC", "Switch", "Router"):
+                        visited.add(neighbor)
+                        queue.append(neighbor)
 
         return None
+
+    def _check_routing(self, source, destination, source_ip, destination_ip):
+        path = self._find_path(source, destination)
+
+        if not path:
+            raise ValueError("No network path to destination.")
+
+        routers = [
+            device for device in path
+            if device.device_type == "Router"
+        ]
+
+        if not routers:
+            raise ValueError("No router found on the network path.")
+
+        if len(routers) > 1:
+            raise ValueError("Multiple-router routing is not supported yet.")
+
+        router = routers[0]
+        router_interfaces = self._get_ip_configs(router)
+
+        source_network = source_ip.network
+        destination_network = destination_ip.network
+
+        router_source = next(
+            (
+                interface for interface in router_interfaces
+                if interface.network == source_network
+            ),
+            None
+        )
+
+        router_destination = next(
+            (
+                interface for interface in router_interfaces
+                if interface.network == destination_network
+            ),
+            None
+        )
+
+        if not router_source or not router_destination:
+            raise ValueError(
+                "Router does not have active interfaces "
+                "for both networks."
+            )
+
+        if source.device_type != "Router":
+            gateway = self._get_gateway(source)
+
+            if not gateway:
+                raise ValueError("Default gateway is not configured.")
+
+            if str(router_source.ip) != gateway:
+                raise ValueError("Incorrect default gateway.")
+
+        return path
 
     def ping(self, source, destination_ip, count=4):
         try:
@@ -121,9 +169,7 @@ class NetworkEngine:
         source_interfaces = self._get_ip_configs(source)
 
         if not source_interfaces:
-            raise ValueError(
-                f"{source.name} has no active IP interface."
-            )
+            raise ValueError("Source device has no active IP interface.")
 
         for interface in source_interfaces:
             if interface.ip == destination_ip:
@@ -135,41 +181,83 @@ class NetworkEngine:
                     ],
                 }
 
-        source_interface = self._find_source_interface(
-            source,
-            destination_ip
-        )
-
-        destination = self._find_destination(
-            source,
-            destination_ip
-        )
+        destination = self._find_device(source, destination_ip)
 
         if destination is None:
             raise ValueError("Destination host is unreachable.")
 
-        path = self._find_path(source, destination)
+        destination_interfaces = self._get_ip_configs(destination)
 
-        if not path:
-            raise ValueError("No network path to destination.")
+        destination_interface = next(
+            (
+                interface for interface in destination_interfaces
+                if interface.ip == destination_ip
+            ),
+            None
+        )
+
+        if destination_interface is None:
+            raise ValueError("Destination has no active IP interface.")
+
+        source_interface = next(
+            (
+                interface for interface in source_interfaces
+                if destination_ip in interface.network
+            ),
+            None
+        )
+
+        # Direct communication inside the same subnet
+        if source_interface:
+            path = self._find_path(source, destination)
+
+            if not path:
+                raise ValueError("No network path to destination.")
+
+        else:
+            # Find source interface connected to the router
+            path = self._check_routing(
+                source,
+                destination,
+                source_interfaces[0],
+                destination_interface
+            )
+
+            source_interface = next(
+                (
+                    interface for interface in source_interfaces
+                    if any(
+                        router_interface.network == interface.network
+                        for router_interface in self._get_ip_configs(
+                            next(
+                                device for device in path
+                                if device.device_type == "Router"
+                            )
+                        )
+                    )
+                ),
+                None
+            )
+
+            if source_interface is None:
+                raise ValueError("No valid source interface for routing.")
 
         results = []
 
         for sequence in range(1, count + 1):
-            request = {
+            packet = {
                 "protocol": "ICMP",
                 "type": "echo-request",
                 "source_ip": str(source_interface.ip),
                 "destination_ip": str(destination_ip),
                 "sequence": sequence,
-                "payload": b"NetLab-Simulator ICMP Echo Request",
             }
 
-            destination.last_received_packet = request
+            destination.last_received_packet = packet
             destination.received_packets += 1
 
             for hop in path[1:-1]:
-                hop.last_forwarded_packet = request
+                hop.last_forwarded_packet = packet
 
             reply = {
                 "protocol": "ICMP",
@@ -177,21 +265,14 @@ class NetworkEngine:
                 "source_ip": str(destination_ip),
                 "destination_ip": str(source_interface.ip),
                 "sequence": sequence,
-                "payload": request["payload"],
             }
-
-            destination.last_forwarded_packet = reply
-            destination.sent_packets += 1
-
-            for hop in reversed(path[1:-1]):
-                hop.last_forwarded_packet = reply
 
             source.last_received_packet = reply
             source.received_packets += 1
 
             results.append({
                 "success": True,
-                "time_ms": 0.1,
+                "time_ms": 1.0,
             })
 
         return {
