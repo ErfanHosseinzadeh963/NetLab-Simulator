@@ -7,6 +7,8 @@ class CLIParser:
         self.config = device_config
         if not hasattr(self.config, 'cdp_enabled'):
             self.config.cdp_enabled = True
+        if not hasattr(self.config, 'lldp_enabled'):
+            self.config.lldp_enabled = True
 
     # ==================================================
     # COMMAND EXECUTION
@@ -125,20 +127,14 @@ class CLIParser:
         for index, part in enumerate(parts):
             key = part.lower()
 
-            # Preserve "run" in CDP configuration commands.
-            is_cdp_run = (
+            # Preserve run in CDP and LLDP configuration commands.
+            is_protocol_run = (
                 key == "run"
-                and (
-                    (index >= 1 and parts[index - 1].lower() == "cdp")
-                    or (
-                        index >= 2
-                        and parts[index - 2].lower() == "no"
-                        and parts[index - 1].lower() == "cdp"
-                    )
-                )
+                and index >= 1
+                and parts[index - 1].lower() in ("cdp", "lldp")
             )
 
-            if key in aliases and not is_cdp_run:
+            if key in aliases and not is_protocol_run:
                 parts[index] = aliases[key]
 
         return parts
@@ -291,6 +287,19 @@ class CLIParser:
 
                 return "% Invalid input detected"
 
+            if sub == "lldp":
+                if len(parts) >= 3 and parts[2].lower() == "neighbors":
+                    detail = (
+                        len(parts) >= 4
+                        and parts[3].lower() == "detail"
+                    )
+                    return self.show_lldp_neighbors(detail)
+
+                if len(parts) >= 3 and parts[2].lower() == "interface":
+                    return self.show_lldp_interface()
+
+                return "% Invalid input detected"
+
             if sub == "vlan":
                 return "% VLAN display is not implemented yet"
 
@@ -372,12 +381,33 @@ class CLIParser:
             return "% Invalid input detected"
 
         if cmd == "no":
+            if len(parts) == 3 and parts[2].lower() == "run":
+                protocol = parts[1].lower()
+
+                if protocol == "cdp":
+                    self.config.cdp_enabled = False
+                    return ""
+
+                if protocol == "lldp":
+                    self.config.lldp_enabled = False
+                    return ""
+
+            return "% Invalid input detected"
+
+        # LLDP CONFIGURATION
+        if cmd == "lldp":
+            if len(parts) == 2 and parts[1].lower() == "run":
+                self.config.lldp_enabled = True
+                return ""
+            return "% Invalid input detected"
+
+        if cmd == "no":
             if (
                 len(parts) == 3
-                and parts[1].lower() == "cdp"
+                and parts[1].lower() == "lldp"
                 and parts[2].lower() == "run"
             ):
-                self.config.cdp_enabled = False
+                self.config.lldp_enabled = False
                 return ""
             return "% Invalid input detected"
 
@@ -889,3 +919,81 @@ class CLIParser:
             lines.append(f"  {name}: CDP enabled")
 
         return "\n".join(lines)
+
+    # ==================================================
+    # LLDP
+    # ==================================================
+
+    def show_lldp_neighbors(self, detail=False):
+        if not getattr(self.config, "lldp_enabled", True):
+            return "% LLDP is disabled"
+
+        if not hasattr(self, "device"):
+            return "% Device is unavailable"
+
+        connections = getattr(self.device, "connections", [])
+        neighbors = []
+
+        for connection in connections:
+            if connection.source is self.device:
+                neighbor = connection.target
+            elif connection.target is self.device:
+                neighbor = connection.source
+            else:
+                continue
+
+            neighbor_config = getattr(neighbor, "cli_config", None)
+
+            if neighbor_config is not None:
+                if not getattr(neighbor_config, "lldp_enabled", True):
+                    continue
+                hostname = neighbor_config.hostname
+            else:
+                hostname = getattr(neighbor, "name", "Unknown")
+
+            platform = getattr(neighbor, "device_type", "Unknown")
+            neighbors.append((hostname, platform))
+
+        if not neighbors:
+            return "No LLDP neighbors found."
+
+        if detail:
+            output = []
+            for hostname, platform in neighbors:
+                output.extend([
+                    "----------------------------------------",
+                    f"Device ID: {hostname}",
+                    f"Platform: {platform}",
+                    "Local Interface: Not available",
+                    "Remote Port: Not available",
+                    "Protocol: LLDP",
+                ])
+            return "\n".join(output)
+
+        output = [
+            "Device ID             Platform       Capability"
+        ]
+
+        for hostname, platform in neighbors:
+            output.append(
+                f"{hostname:<22}{platform:<15}Bridge/Router"
+            )
+
+        return "\n".join(output)
+
+    def show_lldp_interface(self):
+        if not getattr(self.config, "lldp_enabled", True):
+            return "% LLDP is disabled"
+
+        lines = [
+            "LLDP is enabled.",
+            f"Device: {self.config.hostname}",
+            "",
+            "Interfaces:",
+        ]
+
+        for name in self.config.interfaces:
+            lines.append(f"  {name}: LLDP enabled")
+
+        return "\n".join(lines)
+
