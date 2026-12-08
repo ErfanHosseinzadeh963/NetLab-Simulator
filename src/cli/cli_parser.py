@@ -5,6 +5,8 @@ import json
 class CLIParser:
     def __init__(self, device_config):
         self.config = device_config
+        if not hasattr(self.config, 'cdp_enabled'):
+            self.config.cdp_enabled = True
 
     # ==================================================
     # COMMAND EXECUTION
@@ -118,7 +120,20 @@ class CLIParser:
         for index, part in enumerate(parts):
             key = part.lower()
 
-            if key in aliases:
+            # Preserve "run" in CDP configuration commands.
+            is_cdp_run = (
+                key == "run"
+                and (
+                    (index >= 1 and parts[index - 1].lower() == "cdp")
+                    or (
+                        index >= 2
+                        and parts[index - 2].lower() == "no"
+                        and parts[index - 1].lower() == "cdp"
+                    )
+                )
+            )
+
+            if key in aliases and not is_cdp_run:
                 parts[index] = aliases[key]
 
         return parts
@@ -258,6 +273,19 @@ class CLIParser:
             ):
                 return "% Routing table display is not implemented yet"
 
+            if sub == "cdp":
+                if len(parts) >= 3 and parts[2].lower() == "neighbors":
+                    detail = (
+                        len(parts) >= 4
+                        and parts[3].lower() == "detail"
+                    )
+                    return self.show_cdp_neighbors(detail)
+
+                if len(parts) >= 3 and parts[2].lower() == "interface":
+                    return self.show_cdp_interface()
+
+                return "% Invalid input detected"
+
             if sub == "vlan":
                 return "% VLAN display is not implemented yet"
 
@@ -330,6 +358,23 @@ class CLIParser:
             return "% Incomplete command"
 
         cmd = parts[0].lower()
+
+        # CDP CONFIGURATION
+        if cmd == "cdp":
+            if len(parts) == 2 and parts[1].lower() == "run":
+                self.config.cdp_enabled = True
+                return ""
+            return "% Invalid input detected"
+
+        if cmd == "no":
+            if (
+                len(parts) == 3
+                and parts[1].lower() == "cdp"
+                and parts[2].lower() == "run"
+            ):
+                self.config.cdp_enabled = False
+                return ""
+            return "% Invalid input detected"
 
         # HOSTNAME
         if cmd == "hostname":
@@ -763,3 +808,79 @@ class CLIParser:
 
         except ValueError as error:
             return f"% {error}"
+
+    # ==================================================
+    # CDP
+    # ==================================================
+
+    def show_cdp_neighbors(self, detail=False):
+        if not getattr(self.config, "cdp_enabled", True):
+            return "% CDP is disabled"
+
+        if not hasattr(self, "device"):
+            return "% Device is unavailable"
+
+        connections = getattr(self.device, "connections", [])
+        neighbors = []
+
+        for connection in connections:
+            if connection.source is self.device:
+                neighbor = connection.target
+            elif connection.target is self.device:
+                neighbor = connection.source
+            else:
+                continue
+
+            neighbor_config = getattr(neighbor, "cli_config", None)
+
+            if neighbor_config is not None:
+                if not getattr(neighbor_config, "cdp_enabled", True):
+                    continue
+                hostname = neighbor_config.hostname
+            else:
+                hostname = getattr(neighbor, "name", "Unknown")
+
+            platform = getattr(neighbor, "device_type", "Unknown")
+            neighbors.append((hostname, platform))
+
+        if not neighbors:
+            return "No CDP neighbors found."
+
+        if detail:
+            output = []
+            for hostname, platform in neighbors:
+                output.extend([
+                    "----------------------------------------",
+                    f"Device ID: {hostname}",
+                    f"Platform: {platform}",
+                    "Local Interface: Not available",
+                    "Remote Port: Not available",
+                ])
+            return "\n".join(output)
+
+        output = [
+            "Device ID             Platform       Capability"
+        ]
+
+        for hostname, platform in neighbors:
+            output.append(
+                f"{hostname:<22}{platform:<15}Direct"
+            )
+
+        return "\n".join(output)
+
+    def show_cdp_interface(self):
+        if not getattr(self.config, "cdp_enabled", True):
+            return "% CDP is disabled"
+
+        lines = [
+            "CDP is enabled.",
+            f"Device: {self.config.hostname}",
+            "",
+            "Interfaces:",
+        ]
+
+        for name in self.config.interfaces:
+            lines.append(f"  {name}: CDP enabled")
+
+        return "\n".join(lines)
