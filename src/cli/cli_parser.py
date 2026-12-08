@@ -504,6 +504,23 @@ class CLIParser:
 
         interface = self.config.interfaces[interface_name]
 
+        # LLDP TRANSMIT / RECEIVE
+        if cmd == "lldp":
+            if len(parts) != 2:
+                return "% Usage: lldp transmit | lldp receive"
+
+            option = parts[1].lower()
+
+            if option == "transmit":
+                interface["lldp_transmit"] = True
+                return ""
+
+            if option == "receive":
+                interface["lldp_receive"] = True
+                return ""
+
+            return "% Invalid LLDP option"
+
         # IP ADDRESS
         if cmd == "ip":
             if len(parts) < 2:
@@ -538,6 +555,22 @@ class CLIParser:
                 return "% Incomplete command"
 
             subcommand = parts[1].lower()
+
+            if subcommand == "lldp":
+                if len(parts) != 3:
+                    return "% Usage: no lldp transmit | no lldp receive"
+
+                option = parts[2].lower()
+
+                if option == "transmit":
+                    interface["lldp_transmit"] = False
+                    return ""
+
+                if option == "receive":
+                    interface["lldp_receive"] = False
+                    return ""
+
+                return "% Invalid LLDP option"
 
             if subcommand == "shutdown":
                 interface["enabled"] = True
@@ -935,48 +968,88 @@ class CLIParser:
         neighbors = []
 
         for connection in connections:
-            if connection.source is self.device:
-                neighbor = connection.target
-            elif connection.target is self.device:
-                neighbor = connection.source
-            else:
+            neighbor = connection.neighbor_for(self.device)
+
+            if neighbor is None:
                 continue
 
-            neighbor_config = getattr(neighbor, "cli_config", None)
+            local_port = connection.port_for(self.device)
+            remote_port = connection.port_for(neighbor)
+
+            if not local_port or not remote_port:
+                continue
+
+            # Local interface must receive LLDP.
+            local_interface = self.config.interfaces.get(
+                local_port, {}
+            )
+
+            if not local_interface.get("lldp_receive", True):
+                continue
+
+            # Remote device must transmit LLDP.
+            neighbor_config = getattr(
+                neighbor, "cli_config", None
+            )
 
             if neighbor_config is not None:
-                if not getattr(neighbor_config, "lldp_enabled", True):
+                if not getattr(
+                    neighbor_config, "lldp_enabled", True
+                ):
                     continue
+
+                remote_interface = neighbor_config.interfaces.get(
+                    remote_port, {}
+                )
+
+                if not remote_interface.get(
+                    "lldp_transmit", True
+                ):
+                    continue
+
                 hostname = neighbor_config.hostname
             else:
-                hostname = getattr(neighbor, "name", "Unknown")
+                hostname = getattr(
+                    neighbor, "name", "Unknown"
+                )
 
-            platform = getattr(neighbor, "device_type", "Unknown")
-            neighbors.append((hostname, platform))
+            platform = getattr(
+                neighbor, "device_type", "Unknown"
+            )
+
+            neighbors.append({
+                "hostname": hostname,
+                "platform": platform,
+                "local_port": local_port,
+                "remote_port": remote_port,
+            })
 
         if not neighbors:
             return "No LLDP neighbors found."
 
         if detail:
             output = []
-            for hostname, platform in neighbors:
+
+            for item in neighbors:
                 output.extend([
                     "----------------------------------------",
-                    f"Device ID: {hostname}",
-                    f"Platform: {platform}",
-                    "Local Interface: Not available",
-                    "Remote Port: Not available",
-                    "Protocol: LLDP",
+                    f"Device ID: {item['hostname']}",
+                    f"Platform: {item['platform']}",
+                    f"Local Interface: {item['local_port']}",
+                    f"Remote Port: {item['remote_port']}",
                 ])
+
             return "\n".join(output)
 
         output = [
-            "Device ID             Platform       Capability"
+            "Device ID             Local Interface       Remote Port"
         ]
 
-        for hostname, platform in neighbors:
+        for item in neighbors:
             output.append(
-                f"{hostname:<22}{platform:<15}Bridge/Router"
+                f"{item['hostname']:<22}"
+                f"{item['local_port']:<22}"
+                f"{item['remote_port']}"
             )
 
         return "\n".join(output)
@@ -989,11 +1062,22 @@ class CLIParser:
             "LLDP is enabled.",
             f"Device: {self.config.hostname}",
             "",
-            "Interfaces:",
+            "Interface                 Transmit       Receive",
         ]
 
-        for name in self.config.interfaces:
-            lines.append(f"  {name}: LLDP enabled")
+        for name, interface in self.config.interfaces.items():
+            transmit = (
+                "Enabled"
+                if interface.get("lldp_transmit", True)
+                else "Disabled"
+            )
+            receive = (
+                "Enabled"
+                if interface.get("lldp_receive", True)
+                else "Disabled"
+            )
+
+            lines.append(f"{name:<26}{transmit:<15}{receive}")
 
         return "\n".join(lines)
 

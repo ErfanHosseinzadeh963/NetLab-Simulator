@@ -5,11 +5,13 @@ from PySide6.QtCore import Qt
 
 class ConnectionItem(QGraphicsLineItem):
 
-    def __init__(self, source, target):
+    def __init__(self, source, target, source_port=None, target_port=None):
         super().__init__()
 
         self.source = source
         self.target = target
+        self.source_port = source_port
+        self.target_port = target_port
 
         self.setPen(
             QPen(
@@ -29,9 +31,25 @@ class ConnectionItem(QGraphicsLineItem):
 
         self.update_line()
 
-    def update_line(self):
-        """Update cable position when devices move."""
+    def port_for(self, device):
+        if device is self.source:
+            return self.source_port
 
+        if device is self.target:
+            return self.target_port
+
+        return None
+
+    def neighbor_for(self, device):
+        if device is self.source:
+            return self.target
+
+        if device is self.target:
+            return self.source
+
+        return None
+
+    def update_line(self):
         start = self.source.scenePos()
         end = self.target.scenePos()
 
@@ -43,8 +61,6 @@ class ConnectionItem(QGraphicsLineItem):
         )
 
     def disconnect(self):
-        """Remove connection references from devices."""
-
         if self in self.source.connections:
             self.source.connections.remove(self)
 

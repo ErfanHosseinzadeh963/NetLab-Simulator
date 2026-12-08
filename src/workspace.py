@@ -142,6 +142,36 @@ class Workspace(QGraphicsView):
 
         super().mousePressEvent(event)
 
+    def get_device_ports(self, device):
+        if device.device_type == "Router":
+            return [
+                "GigabitEthernet0/0",
+                "GigabitEthernet0/1",
+                "GigabitEthernet0/0/0",
+                "GigabitEthernet0/0/1",
+            ]
+
+        if device.device_type == "Switch":
+            return [
+                *(f"FastEthernet0/{i}" for i in range(1, 9)),
+                "GigabitEthernet0/1",
+                "GigabitEthernet0/2",
+            ]
+
+        return ["Ethernet0"]
+
+    def get_free_port(self, device):
+        used_ports = {
+            connection.port_for(device)
+            for connection in device.connections
+        }
+
+        for port in self.get_device_ports(device):
+            if port not in used_ports:
+                return port
+
+        return None
+
     def handle_cable_selection(self, device):
         if self.pending_device is None:
             self.pending_device = device
@@ -171,7 +201,22 @@ class Workspace(QGraphicsView):
                 self.pending_device = None
                 return
 
-        connection = ConnectionItem(source, target)
+        source_port = self.get_free_port(source)
+        target_port = self.get_free_port(target)
+
+        if source_port is None or target_port is None:
+            self.status_message.emit(
+                "No free interface available on one of the devices"
+            )
+            self.pending_device = None
+            return
+
+        connection = ConnectionItem(
+            source,
+            target,
+            source_port,
+            target_port
+        )
 
         source.connections.append(connection)
         target.connections.append(connection)

@@ -41,6 +41,8 @@ class DeviceConfig:
                 "subnet_mask": None,
                 "description": "",
                 "enabled": False,
+                "lldp_transmit": True,
+                "lldp_receive": True,
             }
 
         safe_name = re.sub(
@@ -115,6 +117,8 @@ class DeviceConfig:
                             "subnet_mask",
                             "description",
                             "enabled",
+                            "lldp_transmit",
+                            "lldp_receive",
                         )
                     })
 
