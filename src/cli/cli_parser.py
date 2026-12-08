@@ -6,6 +6,10 @@ class CLIParser:
     def __init__(self, device_config):
         self.config = device_config
 
+    # ==================================================
+    # COMMAND EXECUTION
+    # ==================================================
+
     def execute(self, command):
         command = command.strip()
 
@@ -35,7 +39,9 @@ class CLIParser:
             )
 
         if mode == "user":
-            return self.execute_user(parts)
+            return self.execute_user(
+                self.expand_command(parts)
+            )
 
         if mode == "privileged":
             return self.execute_privileged(
@@ -43,7 +49,6 @@ class CLIParser:
             )
 
         if mode == "config":
-            # Allow saving configuration from config mode
             expanded = self.expand_command(parts)
 
             if expanded[0].lower() in ("copy", "write", "wr"):
@@ -52,44 +57,115 @@ class CLIParser:
             return self.execute_config(expanded)
 
         if mode == "interface":
-            return self.execute_interface(parts)
+            return self.execute_interface(
+                self.expand_interface_command(parts)
+            )
 
         return "% Invalid input detected"
 
+    # ==================================================
     # COMMAND ABBREVIATIONS
+    # ==================================================
+
     def expand_command(self, parts):
         if not parts:
-            return parts
+            return []
 
         parts = list(parts)
 
-        # Expand common Cisco abbreviations
         aliases = {
+            # General commands
             "sh": "show",
+            "sho": "show",
             "conf": "configure",
             "con": "configure",
             "t": "terminal",
+            "en": "enable",
+            "dis": "disable",
+
+            # Show commands
             "run": "running-config",
             "start": "startup-config",
-            "int": "interface",
             "br": "brief",
+            "ver": "version",
+            "ro": "route",
+            "stat": "status",
+            "span": "spanning-tree",
+
+            # Interface
+            "int": "interface",
+            "gi": "gigabitethernet",
+            "fa": "fastethernet",
+            "eth": "ethernet",
+
+            # IP commands
+            "add": "address",
             "def": "default-gateway",
+
+            # Configuration
+            "sec": "secret",
+            "desc": "description",
             "wr": "write",
             "mem": "memory",
+
+            # Switching
+            "sw": "switchport",
+            "mo": "mode",
+            "acc": "access",
+            "tru": "trunk",
         }
 
         for index, part in enumerate(parts):
             key = part.lower()
+
             if key in aliases:
                 parts[index] = aliases[key]
 
         return parts
 
+    def expand_interface_command(self, parts):
+        parts = list(parts)
+
+        if not parts:
+            return parts
+
+        first = parts[0].lower()
+
+        # In interface mode, sh means shutdown.
+        if first in ("sh", "shut", "shutd"):
+            parts[0] = "shutdown"
+
+        # no sh means no shutdown.
+        elif (
+            first == "no"
+            and len(parts) > 1
+            and parts[1].lower() in ("sh", "shut", "shutd")
+        ):
+            parts[1] = "shutdown"
+
+        elif first == "desc":
+            parts[0] = "description"
+
+        elif (
+            first == "ip"
+            and len(parts) > 1
+            and parts[1].lower() == "add"
+        ):
+            parts[1] = "address"
+
+        elif first == "int":
+            parts[0] = "interface"
+
+        return parts
+
+    # ==================================================
     # USER MODE
+    # ==================================================
+
     def execute_user(self, parts):
         cmd = parts[0].lower()
 
-        if cmd in ("enable", "en"):
+        if cmd == "enable":
             if self.config.enable_secret:
                 self.config.mode = "password"
                 return "Password:"
@@ -97,35 +173,44 @@ class CLIParser:
             self.config.mode = "privileged"
             return ""
 
-        if cmd in ("show", "sh"):
+        if cmd == "show":
             if len(parts) > 1:
-                if parts[1].lower() in ("version", "ver"):
+                if parts[1].lower() == "version":
                     return self.show_version()
 
+            return "% Invalid input detected"
+
         if cmd in ("help", "?"):
-            return "Commands: enable, show version, exit"
+            return (
+                "Commands:\n"
+                "enable / en\n"
+                "show version / sh ver\n"
+                "exit"
+            )
 
         if cmd == "exit":
             return "Session closed"
 
         return "% Invalid input detected"
 
+    # ==================================================
     # PRIVILEGED MODE
+    # ==================================================
+
     def execute_privileged(self, parts):
         if not parts:
             return "% Incomplete command"
 
         cmd = parts[0].lower()
 
-        if cmd in ("disable", "dis"):
+        if cmd == "disable":
             self.config.mode = "user"
             return ""
 
-        if cmd in ("configure", "conf", "con"):
-            if len(parts) > 1 and parts[1].lower() in (
-                "terminal", "t"
-            ):
+        if cmd == "configure":
+            if len(parts) > 1 and parts[1].lower() == "terminal":
                 self.config.mode = "config"
+
                 return (
                     "Enter configuration commands, one per line. "
                     "End with CNTL/Z."
@@ -142,7 +227,7 @@ class CLIParser:
             return ""
 
         # SHOW COMMANDS
-        if cmd in ("show", "sh"):
+        if cmd == "show":
             if len(parts) < 2:
                 return "% Incomplete command"
 
@@ -154,7 +239,7 @@ class CLIParser:
             if sub == "startup-config":
                 return self.show_startup_config()
 
-            if sub in ("version", "ver"):
+            if sub == "version":
                 return self.show_version()
 
             if (
@@ -165,9 +250,29 @@ class CLIParser:
             ):
                 return self.show_ip_interface_brief()
 
+            # Recognized commands not implemented yet
+            if (
+                sub == "ip"
+                and len(parts) >= 3
+                and parts[2].lower() == "route"
+            ):
+                return "% Routing table display is not implemented yet"
+
+            if sub == "vlan":
+                return "% VLAN display is not implemented yet"
+
+            if sub == "interfaces":
+                return "% Interface status display is not implemented yet"
+
+            if sub == "mac":
+                return "% MAC address table is not implemented yet"
+
+            if sub == "spanning-tree":
+                return "% Spanning Tree display is not implemented yet"
+
             return "% Invalid input detected"
 
-        # COPY RUN START
+        # COPY RUNNING CONFIG STARTUP CONFIG
         if cmd == "copy":
             if len(parts) >= 3:
                 source = parts[1].lower()
@@ -182,7 +287,7 @@ class CLIParser:
             return "% Invalid input detected"
 
         # WRITE MEMORY
-        if cmd in ("write", "wr"):
+        if cmd == "write":
             if len(parts) == 1:
                 return self.copy_running_to_startup()
 
@@ -200,10 +305,13 @@ class CLIParser:
 
         if cmd in ("help", "?"):
             return (
-                "configure terminal\n"
-                "show running-config\n"
-                "show startup-config\n"
-                "show ip interface brief\n"
+                "Available commands:\n"
+                "configure terminal / conf t\n"
+                "show running-config / sh run\n"
+                "show startup-config / sh start\n"
+                "show ip interface brief / sh ip int br\n"
+                "show ip route / sh ip ro\n"
+                "show vlan brief / sh vlan br\n"
                 "copy running-config startup-config\n"
                 "ping <IP-address>\n"
                 "write memory / wr\n"
@@ -213,10 +321,17 @@ class CLIParser:
 
         return "% Invalid input detected"
 
+    # ==================================================
     # GLOBAL CONFIGURATION MODE
+    # ==================================================
+
     def execute_config(self, parts):
+        if not parts:
+            return "% Incomplete command"
+
         cmd = parts[0].lower()
 
+        # HOSTNAME
         if cmd == "hostname":
             if len(parts) < 2:
                 return "% Incomplete command"
@@ -225,10 +340,8 @@ class CLIParser:
             return ""
 
         # ENABLE SECRET
-        if cmd in ("enable", "en"):
-            if len(parts) >= 3 and parts[1].lower() in (
-                "secret", "sec"
-            ):
+        if cmd == "enable":
+            if len(parts) >= 3 and parts[1].lower() == "secret":
                 self.config.enable_secret = " ".join(parts[2:])
                 return ""
 
@@ -243,7 +356,10 @@ class CLIParser:
 
         # DEFAULT GATEWAY
         if cmd == "ip":
-            if len(parts) >= 3 and parts[1].lower() == "default-gateway":
+            if (
+                len(parts) >= 3
+                and parts[1].lower() == "default-gateway"
+            ):
                 if self.config.device_type != "Switch":
                     return (
                         "% ip default-gateway is supported "
@@ -262,7 +378,7 @@ class CLIParser:
             return "% Invalid input detected"
 
         # INTERFACE
-        if cmd in ("interface", "int"):
+        if cmd == "interface":
             if len(parts) < 2:
                 return "% Incomplete command"
 
@@ -284,15 +400,21 @@ class CLIParser:
                 "hostname <name>\n"
                 "enable secret <password>\n"
                 "ip default-gateway <IPv4-address>\n"
-                "interface <name>\n"
+                "interface <name> / int <name>\n"
                 "end\n"
                 "exit"
             )
 
         return "% Invalid input detected"
 
+    # ==================================================
     # INTERFACE CONFIGURATION MODE
+    # ==================================================
+
     def execute_interface(self, parts):
+        if not parts:
+            return "% Incomplete command"
+
         cmd = parts[0].lower()
 
         interface_name = self.config.current_interface
@@ -307,7 +429,7 @@ class CLIParser:
             if len(parts) < 2:
                 return "% Incomplete command"
 
-            if parts[1].lower() in ("address", "add"):
+            if parts[1].lower() == "address":
                 if len(parts) != 4:
                     return "% Usage: ip address <IP> <MASK>"
 
@@ -337,14 +459,14 @@ class CLIParser:
 
             subcommand = parts[1].lower()
 
-            if subcommand in ("shutdown", "sh"):
+            if subcommand == "shutdown":
                 interface["enabled"] = True
                 return ""
 
             if (
                 subcommand == "ip"
                 and len(parts) >= 3
-                and parts[2].lower() in ("address", "add")
+                and parts[2].lower() == "address"
             ):
                 interface["ip_address"] = None
                 interface["subnet_mask"] = None
@@ -353,13 +475,17 @@ class CLIParser:
             return "% Invalid input detected"
 
         # SHUTDOWN
-        if cmd in ("shutdown", "sh"):
+        if cmd == "shutdown":
             interface["enabled"] = False
             return ""
 
         # DESCRIPTION
-        if cmd in ("description", "desc"):
-            interface["description"] = " ".join(parts[1:])
+        if cmd == "description":
+            if len(parts) < 2:
+                interface["description"] = ""
+            else:
+                interface["description"] = " ".join(parts[1:])
+
             return ""
 
         if cmd == "exit":
@@ -375,16 +501,25 @@ class CLIParser:
         if cmd in ("help", "?"):
             return (
                 "ip address <ip> <mask>\n"
+                "ip add <ip> <mask>\n"
                 "no shutdown / no sh\n"
                 "shutdown / sh\n"
-                "description <text>\n"
+                "description <text> / desc <text>\n"
                 "do show ip interface brief\n"
-                "exit"
+                "exit\n"
+                "end"
             )
+
+        # SWITCHPORT COMMANDS
+        if cmd == "switchport":
+            return "% Switchport configuration is not implemented yet"
 
         return "% Invalid input detected"
 
+    # ==================================================
     # INTERFACE NAME RESOLUTION
+    # ==================================================
+
     def resolve_interface(self, parts):
         name = "".join(parts).lower()
 
@@ -392,11 +527,14 @@ class CLIParser:
             "gigabitethernet": "gigabitethernet",
             "gig": "gigabitethernet",
             "gi": "gigabitethernet",
+
             "fastethernet": "fastethernet",
             "fast": "fastethernet",
             "fa": "fastethernet",
+
             "ethernet": "ethernet",
             "eth": "ethernet",
+
             "vlan": "vlan",
         }
 
@@ -421,15 +559,26 @@ class CLIParser:
 
         return None
 
+    # ==================================================
     # SAVE CONFIGURATION
+    # ==================================================
+
     def copy_running_to_startup(self):
         try:
             self.config.save_startup_config()
-            return "[OK] Building configuration...\n[OK] Configuration saved."
+
+            return (
+                "[OK] Building configuration...\n"
+                "[OK] Configuration saved."
+            )
+
         except (OSError, ValueError, TypeError) as error:
             return f"% Failed to save configuration: {error}"
 
-    # SHOW RUNNING CONFIG
+    # ==================================================
+    # SHOW RUNNING CONFIGURATION
+    # ==================================================
+
     def show_running_config(self):
         lines = [
             f"hostname {self.config.hostname}",
@@ -469,9 +618,13 @@ class CLIParser:
                 lines.append(" shutdown")
 
         lines.append("!")
+
         return "\n".join(lines)
 
-    # SHOW STARTUP CONFIG
+    # ==================================================
+    # SHOW STARTUP CONFIGURATION
+    # ==================================================
+
     def show_startup_config(self):
         path = self.config.startup_path
 
@@ -496,9 +649,14 @@ class CLIParser:
             gateway = data.get("default_gateway")
 
             if gateway:
-                lines.append(f"ip default-gateway {gateway}")
+                lines.append(
+                    f"ip default-gateway {gateway}"
+                )
 
-            for name, interface in data.get("interfaces", {}).items():
+            for name, interface in data.get(
+                "interfaces", {}
+            ).items():
+
                 lines.extend([
                     "!",
                     f"interface {name}",
@@ -522,12 +680,16 @@ class CLIParser:
                 )
 
             lines.append("!")
+
             return "\n".join(lines)
 
         except (OSError, ValueError, TypeError):
             return "% Could not read startup configuration"
 
+    # ==================================================
     # SHOW IP INTERFACE BRIEF
+    # ==================================================
+
     def show_ip_interface_brief(self):
         lines = [
             "Interface              IP-Address      Status"
@@ -535,6 +697,7 @@ class CLIParser:
 
         for name, interface in self.config.interfaces.items():
             ip = interface.get("ip_address") or "unassigned"
+
             status = (
                 "up"
                 if interface.get("enabled")
@@ -547,7 +710,10 @@ class CLIParser:
 
         return "\n".join(lines)
 
+    # ==================================================
     # VERSION
+    # ==================================================
+
     def show_version(self):
         return (
             f"{self.config.hostname} NetLab-Simulator\n"
@@ -555,10 +721,14 @@ class CLIParser:
             "CLI Simulator"
         )
 
+    # ==================================================
     # PING
+    # ==================================================
+
     def ping(self, address):
         try:
             ipaddress.IPv4Address(address)
+
         except ipaddress.AddressValueError:
             return "% Invalid IP address"
 
