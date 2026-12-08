@@ -11,6 +11,7 @@ from PySide6.QtGui import QAction
 from src.workspace import Workspace
 from src.device_panel import DevicePanel
 from src.cli.terminal import TerminalWindow
+from src.pc_window import PCWindow
 
 
 class MainWindow(QMainWindow):
@@ -175,5 +176,9 @@ class MainWindow(QMainWindow):
         )
 
     def open_device_terminal(self, device):
-        terminal = TerminalWindow(device, self)
-        terminal.exec()
+        if device.device_type == "PC":
+            window = PCWindow(device, self)
+        else:
+            window = TerminalWindow(device, self)
+
+        window.exec()
