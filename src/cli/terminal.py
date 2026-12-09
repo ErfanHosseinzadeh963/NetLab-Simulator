@@ -1,3 +1,6 @@
+import hashlib
+import ipaddress
+
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -80,7 +83,12 @@ class TerminalWindow(QDialog):
         self.config = device.cli_config
         self.parser = CLIParser(self.config)
         self.parser.device = device
-        self.parser.network_engine = NetworkEngine()
+
+        self.network_engine = NetworkEngine()
+        self.parser.network_engine = self.network_engine
+
+        self.telnet_sessions = []
+        self.telnet_auth = None
 
         self.setWindowTitle(
             f"NetLab-Simulator Console - {device.name}"
@@ -156,13 +164,26 @@ class TerminalWindow(QDialog):
             return
 
         self.input.history.append(command)
-        self.input.history_index = len(
-            self.input.history
-        )
+        self.input.history_index = len(self.input.history)
+        self.input.clear()
 
-        self.output.moveCursor(
-            QTextCursor.MoveOperation.End
-        )
+        self.output.moveCursor(QTextCursor.MoveOperation.End)
+
+        # TELNET PASSWORD AUTHENTICATION
+        if self.telnet_auth is not None:
+            self._handle_telnet_auth(command)
+            return
+
+        # RETURN FROM REMOTE DEVICE
+        if (
+            self.telnet_sessions
+            and self.config.mode == "user"
+            and command.lower() == "exit"
+        ):
+            self.output.insertPlainText("exit\n")
+            self._return_telnet()
+            self.show_prompt()
+            return
 
         self.output.insertPlainText(command + "\n")
 
@@ -170,17 +191,149 @@ class TerminalWindow(QDialog):
 
         if result:
             self.output.insertPlainText(result)
-
-            # جدا کردن خروجی از Prompt بعدی
             if not result.endswith("\n"):
                 self.output.insertPlainText("\n")
+
+        # START TELNET CONNECTION
+        if self.parser.telnet_request:
+            destination = self.parser.telnet_request
+            self.parser.telnet_request = None
+            self._start_telnet(destination)
+            return
 
         self.setWindowTitle(
             f"NetLab-Simulator Console - {self.config.hostname}"
         )
 
-        self.input.clear()
+        self.input.setEchoMode(QLineEdit.EchoMode.Normal)
         self.show_prompt()
+
+    def _start_telnet(self, destination_ip):
+        try:
+            destination = ipaddress.IPv4Address(destination_ip)
+
+            # Check actual simulated network reachability.
+            self.network_engine.ping(
+                self.device,
+                str(destination),
+                count=1
+            )
+
+            target = self.network_engine._find_device(
+                self.device,
+                destination
+            )
+
+            if target is None:
+                raise ValueError("Destination device was not found.")
+
+            if not hasattr(target, "cli_config"):
+                target.cli_config = DeviceConfig(
+                    target.device_type,
+                    target.name
+                )
+
+            target_config = target.cli_config
+            vty = target_config.vty
+
+            if vty.get("transport_input") != "telnet":
+                raise ValueError("Telnet is not allowed on destination VTY.")
+
+            if vty.get("login"):
+                if not vty.get("secret_hash") and not vty.get("password"):
+                    raise ValueError("VTY login is enabled but no password is configured.")
+
+            self.output.insertPlainText(
+                f"Trying {destination} ... Open\n"
+            )
+
+            self.telnet_sessions.append(
+                (self.device, self.config, self.parser)
+            )
+
+            self.device = target
+            self.config = target_config
+            self.config.mode = "user"
+
+            self.parser = CLIParser(self.config)
+            self.parser.device = target
+            self.parser.network_engine = self.network_engine
+
+            self.setWindowTitle(
+                f"NetLab-Simulator Telnet - {target.name}"
+            )
+
+            if vty.get("login"):
+                self.telnet_auth = {
+                    "secret_hash": vty.get("secret_hash"),
+                    "password": vty.get("password"),
+                    "attempts": 0,
+                }
+
+                self.input.setEchoMode(QLineEdit.EchoMode.Password)
+                self.output.insertPlainText("Password: ")
+            else:
+                self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+                self.show_prompt()
+
+        except (ValueError, AttributeError) as error:
+            self.output.insertPlainText(
+                f"% Telnet connection failed: {error}\n"
+            )
+            self.show_prompt()
+
+    def _handle_telnet_auth(self, password):
+        auth = self.telnet_auth
+
+        if auth["secret_hash"]:
+            entered_hash = hashlib.sha256(
+                password.encode("utf-8")
+            ).hexdigest()
+            accepted = entered_hash == auth["secret_hash"]
+        else:
+            accepted = password == (auth["password"] or "")
+
+        if accepted:
+            self.telnet_auth = None
+            self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+            self.output.insertPlainText("\n")
+            self.output.insertPlainText(
+                f"Connected to {self.device.name}.\n"
+            )
+            self.show_prompt()
+            return
+
+        auth["attempts"] += 1
+        self.output.insertPlainText("\n% Access denied\n")
+
+        if auth["attempts"] >= 3:
+            self.output.insertPlainText(
+                "Connection closed by remote host.\n"
+            )
+            self.telnet_auth = None
+            self._return_telnet()
+            self.show_prompt()
+            return
+
+        self.output.insertPlainText("Password: ")
+
+    def _return_telnet(self):
+        if not self.telnet_sessions:
+            return
+
+        self.device, self.config, self.parser = (
+            self.telnet_sessions.pop()
+        )
+
+        self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+
+        self.setWindowTitle(
+            f"NetLab-Simulator Console - {self.config.hostname}"
+        )
+
+        self.output.insertPlainText(
+            f"Returned to {self.device.name}.\n"
+        )
 
     def autocomplete(self, input_field):
         text = input_field.text()

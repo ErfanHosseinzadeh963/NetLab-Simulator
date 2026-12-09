@@ -6,6 +6,7 @@ import json
 class CLIParser:
     def __init__(self, device_config):
         self.config = device_config
+        self.telnet_request = None
         if not hasattr(self.config, 'cdp_enabled'):
             self.config.cdp_enabled = True
         if not hasattr(self.config, 'lldp_enabled'):
@@ -17,6 +18,7 @@ class CLIParser:
 
     def execute(self, command):
         command = command.strip()
+        self.telnet_request = None
 
         if not command:
             return ""
@@ -90,6 +92,7 @@ class CLIParser:
             "t": "terminal",
             "en": "enable",
             "dis": "disable",
+            "tel": "telnet",
 
             # Show commands
             "run": "running-config",
@@ -341,6 +344,20 @@ class CLIParser:
                 return self.copy_running_to_startup()
 
             return "% Invalid input detected"
+
+        # TELNET
+        if cmd == "telnet":
+            if len(parts) != 2:
+                return "% Usage: telnet <IPv4-address>"
+
+            try:
+                self.telnet_request = str(
+                    ipaddress.IPv4Address(parts[1])
+                )
+            except ipaddress.AddressValueError:
+                return "% Invalid IPv4 address"
+
+            return ""
 
         # PING
         if cmd == "ping":
@@ -826,6 +843,29 @@ class CLIParser:
                 lines.append(" no shutdown")
             else:
                 lines.append(" shutdown")
+
+        vty = self.config.vty
+
+        lines.extend([
+            "!",
+            "line vty 0 4",
+        ])
+
+        if vty.get("password"):
+            lines.append(
+                f" password {vty['password']}"
+            )
+        elif vty.get("secret_hash"):
+            lines.append(" secret <encrypted>")
+
+        if vty.get("login"):
+            lines.append(" login")
+        else:
+            lines.append(" no login")
+
+        lines.append(
+            f" transport input {vty.get('transport_input', 'telnet')}"
+        )
 
         lines.append("!")
 
