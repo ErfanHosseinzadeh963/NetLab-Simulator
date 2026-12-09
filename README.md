@@ -1,106 +1,138 @@
 # NetLab-Simulator
 
-<p align="right">
-  <a href="README_FA.md">نسخه فارسی</a>
+<p align="center">
+  <strong>A GUI-Based Network Simulator for Learning and Experimentation</strong>
 </p>
 
 <p align="center">
-  <strong>A GUI-Based Network Simulator for Learning and Experimentation</strong>
+  An educational network simulator built with Python and PySide6, designed to make networking concepts easier to understand through visualization and hands-on practice.
+</p>
+
+<p align="center">
+  <a href="README_FA.md">نسخه فارسی</a>
 </p>
 
 ---
 
 ## Overview
 
-**NetLab-Simulator** is an educational network simulation project designed to make learning computer networking more interactive and accessible.
+**NetLab-Simulator** is an educational network simulation project designed to help students and networking enthusiasts learn computer networking in an interactive environment.
 
-The project aims to provide a graphical environment where users can build network topologies, interact with network devices, and practice network configuration through a Cisco-inspired command-line interface.
+The application provides a graphical workspace where users can build network topologies, connect devices, configure network interfaces, and practice Cisco-inspired command-line operations.
 
-It is being developed with a focus on networking education, CCNA preparation, and hands-on experimentation.
+The project focuses on networking fundamentals, practical experimentation, and CCNA-related learning.
+
+## Screenshots
+
+### Network Topology
+
+![Network Topology](screenshots/topology-overview.png)
+
+### Router CLI
+
+![Router CLI](screenshots/router-cli.png)
+
+### PC IP Configuration
+
+![PC IP Configuration](screenshots/pc-ip-configuration.png)
+
+### PC Desktop and Command Prompt
+
+![PC Desktop](screenshots/pc-desktop-command-prompt.png)
+
+---
 
 ## Features
 
-### Current Development
+### Graphical Network Environment
 
-- Graphical network workspace.
+- Interactive graphical workspace.
 - Visual placement of network devices.
-- Support for routers, switches, and PCs.
-- Device interaction through a graphical interface.
-- Device-specific terminal windows.
-- Cisco-inspired CLI environment.
-- Python-based application architecture.
-- Qt graphical interface using PySide6.
+- Support for PCs, switches, and routers.
+- Visual connections between network devices.
+- Device-specific windows and terminals.
 
-### Planned Features
+### Cisco-Inspired CLI
 
-- Interactive device connections and cable management.
-- Extended Cisco-style CLI command support.
-- Network configuration and topology persistence.
-- Linux Network Namespaces integration.
-- Open vSwitch integration.
-- FRRouting integration.
-- Network traffic visualization.
-- Packet-flow animation.
-- Built-in networking exercises and CCNA practice labs.
+- Cisco-style command-line interface.
+- Command abbreviations and command resolution.
+- User EXEC, Privileged EXEC, Global Configuration, and Interface Configuration modes.
+- Device hostname configuration.
+- Enable password and secret configuration.
+- Interface IP address configuration.
+- Interface administrative state management.
+- Running and startup configuration support.
+- Configuration saving and loading.
 
-> Planned features are not necessarily available in the current version.
+### Network Simulation
+
+- Simulated ICMP connectivity testing.
+- Network interface status management.
+- CDP and LLDP neighbor discovery simulation.
+- Simulated Telnet sessions.
+- VTY line configuration and password authentication.
+
+> **Note:** Network protocols and device behavior are simulated internally. The application does not run Cisco IOS and does not provide a complete production networking stack.
+
+---
 
 ## Technology Stack
 
 | Technology | Purpose |
 |---|---|
-| Python 3.11 | Main programming language |
+| Python 3.11+ | Main programming language |
 | PySide6 | Graphical user interface |
-| Qt Graphics View | Network workspace |
+| Qt Graphics View | Network topology workspace |
 | Poetry | Dependency management |
-| pytest | Testing |
+| pytest | Automated testing |
 | Ruff | Code quality and linting |
-| Open vSwitch | Virtual switching integration |
-| Linux Network Namespaces | Network isolation |
-| FRRouting | Routing functionality |
+
+---
 
 ## Project Structure
 
 ```text
 NetLab-Simulator/
 ├── assets/
-│   ├── icons/
-│   └── styles/
 ├── configs/
 ├── projects/
+├── screenshots/
+│   ├── topology-overview.png
+│   ├── router-cli.png
+│   ├── pc-ip-configuration.png
+│   └── pc-desktop-command-prompt.png
 ├── src/
 │   ├── cli/
-│   │   ├── __init__.py
-│   │   ├── device_config.py
 │   │   ├── cli_parser.py
+│   │   ├── command_resolver.py
+│   │   ├── device_config.py
 │   │   └── terminal.py
-│   ├── __init__.py
-│   ├── main_window.py
-│   ├── workspace.py
+│   ├── connections.py
 │   ├── device_panel.py
 │   ├── devices.py
-│   ├── connections.py
+│   ├── main_window.py
 │   ├── network_engine.py
-│   ├── cli.py
-│   └── project_manager.py
+│   ├── pc_window.py
+│   ├── project_manager.py
+│   └── workspace.py
 ├── tests/
 ├── main.py
 ├── pyproject.toml
-├── requirements.txt
+├── poetry.lock
 ├── README.md
 └── README_FA.md
 ```
 
+---
+
+## Requirements
+
+- Linux (Ubuntu recommended)
+- Python 3.11 or newer
+- Python version below 3.16
+- Poetry
+
 ## Installation
-
-### Requirements
-
-- Ubuntu or another compatible Linux distribution.
-- Python 3.11.
-- Poetry.
-- Git.
-
-Some networking features may require additional system packages and permissions.
 
 ### 1. Clone the Repository
 
@@ -109,82 +141,10 @@ git clone https://github.com/ErfanHosseinzadeh963/NetLab-Simulator.git
 cd NetLab-Simulator
 ```
 
-### 2. Install Poetry
-
-If Poetry is not installed:
-
-```bash
-pipx install poetry
-```
-
-### 3. Select Python 3.11
-
-```bash
-poetry env use python3.11
-```
-
-### 4. Install Dependencies
+### 2. Install Dependencies
 
 ```bash
 poetry install
 ```
 
-### 5. Run the Application
-
-```bash
-poetry run python main.py
-```
-
-## Usage
-
-1. Launch NetLab-Simulator.
-2. Open the network workspace.
-3. Add a network device.
-4. Interact with devices through the graphical interface.
-5. Double-click a supported device to open its terminal.
-6. Practice network configuration using the available CLI commands.
-
-Available commands and device behavior may change as development continues.
-
-## Project Goals
-
-NetLab-Simulator aims to become an accessible educational platform for:
-
-- Learning networking fundamentals.
-- Practicing CCNA concepts.
-- Understanding network device configuration.
-- Experimenting with network topologies.
-- Exploring routing and switching.
-- Visualizing network operations.
-
-## Limitations
-
-NetLab-Simulator is an independent educational project.
-
-Its Cisco-inspired CLI is an emulation and is **not Cisco IOS**. Command availability and device behavior may differ from real Cisco equipment.
-
-Real Cisco operating system images are not included or distributed with this project.
-
-## Contributing
-
-Contributions, suggestions, bug reports, and feature requests are welcome.
-
-To contribute:
-
-1. Fork the repository.
-2. Create a new branch.
-3. Make your changes.
-4. Test your changes.
-5. Submit a Pull Request.
-
-## License
-
-This project is intended to be distributed under the **MIT License**.
-
-See the [LICENSE](LICENSE) file for details.
-
-## Disclaimer
-
-NetLab-Simulator is an independent educational project and is not affiliated with, endorsed by, or sponsored by Cisco Systems, Inc.
-
-Cisco and related trademarks belong to their respective owners.
+### 3. Run
