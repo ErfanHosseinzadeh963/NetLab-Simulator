@@ -65,6 +65,9 @@ class CLIParser:
                 self.expand_interface_command(parts)
             )
 
+        if mode == "vty":
+            return self.execute_vty(parts)
+
         return "% Invalid input detected"
 
     # ==================================================
@@ -457,6 +460,19 @@ class CLIParser:
 
             return "% Invalid input detected"
 
+        # VTY LINE CONFIGURATION
+        if cmd == "line":
+            if (
+                len(parts) == 4
+                and parts[1].lower() == "vty"
+                and parts[2] == "0"
+                and parts[3] == "4"
+            ):
+                self.config.mode = "vty"
+                return ""
+
+            return "% Invalid input detected"
+
         # INTERFACE
         if cmd == "interface":
             if len(parts) < 2:
@@ -482,6 +498,70 @@ class CLIParser:
                 "ip default-gateway <IPv4-address>\n"
                 "interface <name> / int <name>\n"
                 "end\n"
+                "exit"
+            )
+
+        return "% Invalid input detected"
+
+    # ==================================================
+    # VTY LINE CONFIGURATION MODE
+    # ==================================================
+
+    def execute_vty(self, parts):
+        if not parts:
+            return "% Incomplete command"
+
+        cmd = parts[0].lower()
+        vty = self.config.vty
+
+        if cmd == "password":
+            if len(parts) < 2:
+                return "% Incomplete command"
+            vty["password"] = " ".join(parts[1:])
+            return ""
+
+        if cmd == "login":
+            vty["login"] = True
+            return ""
+
+        if cmd == "no" and len(parts) == 2:
+            option = parts[1].lower()
+
+            if option == "login":
+                vty["login"] = False
+                return ""
+
+            if option == "transport":
+                vty["transport_input"] = "none"
+                return ""
+
+        if cmd == "transport":
+            if len(parts) == 3 and parts[1].lower() == "input":
+                protocol = parts[2].lower()
+
+                if protocol == "telnet":
+                    vty["transport_input"] = "telnet"
+                    return ""
+
+                if protocol == "none":
+                    vty["transport_input"] = "none"
+                    return ""
+
+            return "% Invalid input detected"
+
+        if cmd in ("exit", "end"):
+            self.config.mode = (
+                "config" if cmd == "exit" else "privileged"
+            )
+            return ""
+
+        if cmd in ("help", "?"):
+            return (
+                "password <password>\\n"
+                "login\\n"
+                "no login\\n"
+                "transport input telnet\\n"
+                "no transport\\n"
                 "exit"
             )
 
