@@ -929,6 +929,27 @@ class CLIParser:
                     else " shutdown"
                 )
 
+            vty = data.get("vty", {})
+
+            lines.extend([
+                "!",
+                "line vty 0 4",
+            ])
+
+            if vty.get("password"):
+                lines.append(f" password {vty['password']}")
+            elif vty.get("secret_hash"):
+                lines.append(" secret <encrypted>")
+
+            if vty.get("login"):
+                lines.append(" login")
+            else:
+                lines.append(" no login")
+
+            lines.append(
+                f" transport input {vty.get('transport_input', 'telnet')}"
+            )
+
             lines.append("!")
 
             return "\n".join(lines)
