@@ -1,3 +1,4 @@
+import hashlib
 import ipaddress
 import json
 
@@ -520,6 +521,20 @@ class CLIParser:
             vty["password"] = " ".join(parts[1:])
             return ""
 
+        if cmd == "secret":
+            if len(parts) < 2:
+                return "% Incomplete command"
+            raw_secret = " ".join(parts[1:])
+            vty["secret_hash"] = hashlib.sha256(
+                raw_secret.encode("utf-8")
+            ).hexdigest()
+            return ""
+
+        if cmd == "no" and len(parts) == 2:
+            if parts[1].lower() == "secret":
+                vty["secret_hash"] = None
+                return ""
+
         if cmd == "login":
             vty["login"] = True
             return ""
@@ -558,6 +573,8 @@ class CLIParser:
         if cmd in ("help", "?"):
             return (
                 "password <password>\\n"
+                "secret <password>\\n"
+                "no secret\\n"
                 "login\\n"
                 "no login\\n"
                 "transport input telnet\\n"

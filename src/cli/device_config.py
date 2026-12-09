@@ -15,6 +15,7 @@ class DeviceConfig:
         self.default_gateway = None
         self.vty = {
             "password": None,
+            "secret_hash": None,
             "login": False,
             "transport_input": "telnet",
         }
