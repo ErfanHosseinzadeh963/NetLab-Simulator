@@ -71,6 +71,9 @@ class CLIParser:
         if mode == "vty":
             return self.execute_vty(parts)
 
+        if mode == "console":
+            return self.execute_console(parts)
+
         return "% Invalid input detected"
 
     # ==================================================
@@ -478,7 +481,7 @@ class CLIParser:
 
             return "% Invalid input detected"
 
-        # VTY LINE CONFIGURATION
+        # LINE CONFIGURATION
         if cmd == "line":
             if (
                 len(parts) == 4
@@ -487,6 +490,14 @@ class CLIParser:
                 and parts[3] == "4"
             ):
                 self.config.mode = "vty"
+                return ""
+
+            if (
+                len(parts) == 3
+                and parts[1].lower() == "console"
+                and parts[2] == "0"
+            ):
+                self.config.mode = "console"
                 return ""
 
             return "% Invalid input detected"
@@ -596,6 +607,55 @@ class CLIParser:
                 "no login\\n"
                 "transport input telnet\\n"
                 "no transport\\n"
+                "exit"
+            )
+
+        return "% Invalid input detected"
+
+    # ==================================================
+    # CONSOLE LINE CONFIGURATION MODE
+    # ==================================================
+
+    def execute_console(self, parts):
+        if not parts:
+            return "% Incomplete command"
+
+        cmd = parts[0].lower()
+        console = self.config.console
+
+        if cmd == "password":
+            if len(parts) < 2:
+                return "% Incomplete command"
+            console["password"] = " ".join(parts[1:])
+            return ""
+
+        if cmd == "login":
+            console["login"] = True
+            return ""
+
+        if cmd == "no" and len(parts) == 2:
+            option = parts[1].lower()
+
+            if option == "login":
+                console["login"] = False
+                return ""
+
+            if option == "password":
+                console["password"] = None
+                return ""
+
+        if cmd in ("exit", "end"):
+            self.config.mode = (
+                "config" if cmd == "exit" else "privileged"
+            )
+            return ""
+
+        if cmd in ("help", "?"):
+            return (
+                "password <password>\\n"
+                "login\\n"
+                "no login\\n"
+                "no password\\n"
                 "exit"
             )
 
@@ -844,6 +904,20 @@ class CLIParser:
             else:
                 lines.append(" shutdown")
 
+        console = self.config.console
+
+        lines.extend([
+            "!",
+            "line console 0",
+        ])
+
+        if console.get("password"):
+            lines.append(f" password {console['password']}")
+
+        lines.append(
+            " login" if console.get("login") else " no login"
+        )
+
         vty = self.config.vty
 
         lines.extend([
@@ -928,6 +1002,22 @@ class CLIParser:
                     if interface.get("enabled")
                     else " shutdown"
                 )
+
+            console = data.get("console", {})
+
+            lines.extend([
+                "!",
+                "line console 0",
+            ])
+
+            if console.get("password"):
+                lines.append(
+                    f" password {console['password']}"
+                )
+
+            lines.append(
+                " login" if console.get("login") else " no login"
+            )
 
             vty = data.get("vty", {})
 

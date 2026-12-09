@@ -89,6 +89,7 @@ class TerminalWindow(QDialog):
 
         self.telnet_sessions = []
         self.telnet_auth = None
+        self.console_auth = None
 
         self.setWindowTitle(
             f"NetLab-Simulator Console - {device.name}"
@@ -141,7 +142,25 @@ class TerminalWindow(QDialog):
             "Type ? for available commands.\n"
         )
 
-        self.show_prompt()
+        console = getattr(self.config, "console", {})
+
+        if console.get("login"):
+            self.console_auth = {
+                "password": console.get("password"),
+                "attempts": 0,
+            }
+            self.input.setEchoMode(QLineEdit.EchoMode.Password)
+
+            if self.console_auth["password"]:
+                self.output.insertPlainText("Password: ")
+            else:
+                self.output.insertPlainText(
+                    "% Console login is enabled but no password is configured.\\n"
+                )
+                self.output.insertPlainText("Password: ")
+        else:
+            self.show_prompt()
+
         self.input.setFocus()
 
     def show_prompt(self):
@@ -163,11 +182,16 @@ class TerminalWindow(QDialog):
         if not command:
             return
 
+        self.input.clear()
+        self.output.moveCursor(QTextCursor.MoveOperation.End)
+
+        # LOCAL CONSOLE PASSWORD AUTHENTICATION
+        if self.console_auth is not None:
+            self._handle_console_auth(command)
+            return
+
         self.input.history.append(command)
         self.input.history_index = len(self.input.history)
-        self.input.clear()
-
-        self.output.moveCursor(QTextCursor.MoveOperation.End)
 
         # TELNET PASSWORD AUTHENTICATION
         if self.telnet_auth is not None:
@@ -207,6 +231,24 @@ class TerminalWindow(QDialog):
 
         self.input.setEchoMode(QLineEdit.EchoMode.Normal)
         self.show_prompt()
+
+    def _handle_console_auth(self, password):
+        if password == self.console_auth["password"]:
+            self.console_auth = None
+            self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+            self.output.insertPlainText("\\n")
+            self.show_prompt()
+            return
+
+        self.console_auth["attempts"] += 1
+        self.output.insertPlainText("\\n% Access denied.\\n")
+
+        if self.console_auth["attempts"] >= 3:
+            self.output.insertPlainText("Too many failed attempts. Console closed.\\n")
+            self.reject()
+            return
+
+        self.output.insertPlainText("Password: ")
 
     def _start_telnet(self, destination_ip):
         try:

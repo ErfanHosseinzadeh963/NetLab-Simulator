@@ -13,6 +13,12 @@ class DeviceConfig:
         self.current_interface = None
         self.auth_return_mode = "privileged"
         self.default_gateway = None
+
+        self.console = {
+            "password": None,
+            "login": False,
+        }
+
         self.vty = {
             "password": None,
             "secret_hash": None,
@@ -71,6 +77,7 @@ class DeviceConfig:
             "hostname": self.hostname,
             "enable_secret": self.enable_secret,
             "default_gateway": self.default_gateway,
+            "console": self.console,
             "vty": self.vty,
             "interfaces": self.interfaces,
         }
@@ -109,6 +116,8 @@ class DeviceConfig:
 
             self.enable_secret = data.get("enable_secret")
             self.default_gateway = data.get("default_gateway")
+
+            self.console.update(data.get("console", {}))
             self.vty.update(data.get("vty", {}))
 
             saved_interfaces = data.get("interfaces", {})
@@ -149,7 +158,7 @@ class DeviceConfig:
         if self.mode == "interface":
             return f"{self.hostname}(config-if)#"
 
-        if self.mode == "vty":
+        if self.mode in ("vty", "console"):
             return f"{self.hostname}(config-line)#"
 
         return f"{self.hostname}>"
