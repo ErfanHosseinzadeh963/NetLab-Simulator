@@ -69,10 +69,14 @@ class CLIParser:
             )
 
         if mode == "vty":
-            return self.execute_vty(parts)
+            return self.execute_vty(
+                self.expand_line_command(parts)
+            )
 
         if mode == "console":
-            return self.execute_console(parts)
+            return self.execute_console(
+                self.expand_line_command(parts)
+            )
 
         return "% Invalid input detected"
 
@@ -405,6 +409,10 @@ class CLIParser:
             return "% Invalid input detected"
 
         if cmd == "no":
+            if len(parts) == 3 and parts[1].lower() == "enable" and parts[2].lower() == "secret":
+                self.config.enable_secret = None
+                return ""
+
             if len(parts) == 3 and parts[2].lower() == "run":
                 protocol = parts[1].lower()
 
@@ -531,6 +539,30 @@ class CLIParser:
             )
 
         return "% Invalid input detected"
+
+    def expand_line_command(self, parts):
+        parts = list(parts)
+
+        if not parts:
+            return parts
+
+        aliases = {
+            "pass": "password",
+            "log": "login",
+            "ex": "exit",
+            "en": "end",
+        }
+
+        first = parts[0].lower()
+
+        if first == "no" and len(parts) > 1:
+            second = parts[1].lower()
+            if second in aliases:
+                parts[1] = aliases[second]
+        elif first in aliases:
+            parts[0] = aliases[first]
+
+        return parts
 
     # ==================================================
     # VTY LINE CONFIGURATION MODE
