@@ -1,3 +1,4 @@
+from src.security.passwords import hash_password, verify_password
 import hashlib
 import ipaddress
 import json
@@ -25,7 +26,7 @@ class CLIParser:
 
         # PASSWORD MODE
         if self.config.mode == "password":
-            if command == self.config.enable_secret:
+            if verify_password(command, self.config.enable_secret):
                 self.config.mode = "privileged"
                 return ""
 
@@ -454,7 +455,7 @@ class CLIParser:
         # ENABLE SECRET
         if cmd == "enable":
             if len(parts) >= 3 and parts[1].lower() == "secret":
-                self.config.enable_secret = " ".join(parts[2:])
+                self.config.enable_secret = hash_password(" ".join(parts[2:]))
                 return ""
 
             return "% Incomplete command"
@@ -463,7 +464,7 @@ class CLIParser:
             if len(parts) < 2:
                 return "% Incomplete command"
 
-            self.config.enable_secret = " ".join(parts[1:])
+            self.config.enable_secret = hash_password(" ".join(parts[1:]))
             return ""
 
         # DEFAULT GATEWAY
@@ -578,7 +579,7 @@ class CLIParser:
         if cmd == "password":
             if len(parts) < 2:
                 return "% Incomplete command"
-            vty["password"] = " ".join(parts[1:])
+            vty["password"] = hash_password(" ".join(parts[1:]))
             return ""
 
         if cmd == "secret":
@@ -658,7 +659,7 @@ class CLIParser:
         if cmd == "password":
             if len(parts) < 2:
                 return "% Incomplete command"
-            console["password"] = " ".join(parts[1:])
+            console["password"] = hash_password(" ".join(parts[1:]))
             return ""
 
         if cmd == "login":

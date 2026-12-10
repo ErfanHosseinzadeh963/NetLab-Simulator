@@ -1,3 +1,4 @@
+from src.security.passwords import hash_password, is_hashed
 import json
 import re
 from pathlib import Path
@@ -115,10 +116,18 @@ class DeviceConfig:
             )
 
             self.enable_secret = data.get("enable_secret")
+            if self.enable_secret and not is_hashed(self.enable_secret):
+                self.enable_secret = hash_password(self.enable_secret)
             self.default_gateway = data.get("default_gateway")
 
             self.console.update(data.get("console", {}))
+            console_password = self.console.get("password")
+            if console_password and not is_hashed(console_password):
+                self.console["password"] = hash_password(console_password)
             self.vty.update(data.get("vty", {}))
+            vty_password = self.vty.get("password")
+            if vty_password and not is_hashed(vty_password):
+                self.vty["password"] = hash_password(vty_password)
 
             saved_interfaces = data.get("interfaces", {})
 
