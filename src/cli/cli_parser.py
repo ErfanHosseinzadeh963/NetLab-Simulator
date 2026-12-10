@@ -586,9 +586,7 @@ class CLIParser:
             if len(parts) < 2:
                 return "% Incomplete command"
             raw_secret = " ".join(parts[1:])
-            vty["secret_hash"] = hashlib.sha256(
-                raw_secret.encode("utf-8")
-            ).hexdigest()
+            vty["secret_hash"] = hash_password(" ".join(parts[1:]))
             return ""
 
         if cmd == "no" and len(parts) == 2:
@@ -907,7 +905,7 @@ class CLIParser:
 
         if self.config.enable_secret:
             lines.append(
-                f"enable secret {self.config.enable_secret}"
+                "enable secret <configured>"
             )
 
         if self.config.default_gateway:
@@ -945,7 +943,7 @@ class CLIParser:
         ])
 
         if console.get("password"):
-            lines.append(f" password {console['password']}")
+            lines.append(" password <configured>")
 
         lines.append(
             " login" if console.get("login") else " no login"
@@ -960,7 +958,7 @@ class CLIParser:
 
         if vty.get("password"):
             lines.append(
-                f" password {vty['password']}"
+                " password <configured>"
             )
         elif vty.get("secret_hash"):
             lines.append(" secret <encrypted>")
@@ -1000,7 +998,7 @@ class CLIParser:
 
             if data.get("enable_secret"):
                 lines.append(
-                    f"enable secret {data['enable_secret']}"
+                    "enable secret <configured>"
                 )
 
             gateway = data.get("default_gateway")
@@ -1045,7 +1043,7 @@ class CLIParser:
 
             if console.get("password"):
                 lines.append(
-                    f" password {console['password']}"
+                    " password <configured>"
                 )
 
             lines.append(
@@ -1060,7 +1058,7 @@ class CLIParser:
             ])
 
             if vty.get("password"):
-                lines.append(f" password {vty['password']}")
+                lines.append(" password <configured>")
             elif vty.get("secret_hash"):
                 lines.append(" secret <encrypted>")
 

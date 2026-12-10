@@ -1,3 +1,4 @@
+from src.security.passwords import verify_password
 import hashlib
 import ipaddress
 
@@ -233,7 +234,7 @@ class TerminalWindow(QDialog):
         self.show_prompt()
 
     def _handle_console_auth(self, password):
-        if password == self.console_auth["password"]:
+        if verify_password(password, self.console_auth["password"]):
             self.console_auth = None
             self.input.setEchoMode(QLineEdit.EchoMode.Normal)
             self.output.insertPlainText("\\n")
@@ -328,12 +329,9 @@ class TerminalWindow(QDialog):
         auth = self.telnet_auth
 
         if auth["secret_hash"]:
-            entered_hash = hashlib.sha256(
-                password.encode("utf-8")
-            ).hexdigest()
-            accepted = entered_hash == auth["secret_hash"]
+            accepted = verify_password(password, auth["secret_hash"])
         else:
-            accepted = password == (auth["password"] or "")
+            accepted = verify_password(password, auth["password"])
 
         if accepted:
             self.telnet_auth = None
