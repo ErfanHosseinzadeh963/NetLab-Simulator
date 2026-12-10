@@ -156,7 +156,7 @@ class TerminalWindow(QDialog):
                 self.output.insertPlainText("Password: ")
             else:
                 self.output.insertPlainText(
-                    "% Console login is enabled but no password is configured.\\n"
+                    "% Console login is enabled but no password is configured.\n"
                 )
                 self.output.insertPlainText("Password: ")
         else:
@@ -191,6 +191,17 @@ class TerminalWindow(QDialog):
             self._handle_console_auth(command)
             return
 
+        # ENABLE PASSWORD AUTHENTICATION
+        if self.config.mode == "password":
+            result = self.parser.execute(command)
+            self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+
+            if result:
+                self.output.insertPlainText(result + "\n")
+
+            self.show_prompt()
+            return
+
         self.input.history.append(command)
         self.input.history_index = len(self.input.history)
 
@@ -214,6 +225,11 @@ class TerminalWindow(QDialog):
 
         result = self.parser.execute(command)
 
+        if self.config.mode == "password":
+            self.input.setEchoMode(QLineEdit.EchoMode.Password)
+        else:
+            self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+
         if result:
             self.output.insertPlainText(result)
             if not result.endswith("\n"):
@@ -230,22 +246,24 @@ class TerminalWindow(QDialog):
             f"NetLab-Simulator Console - {self.config.hostname}"
         )
 
-        self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+        if self.config.mode != "password":
+            self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+
         self.show_prompt()
 
     def _handle_console_auth(self, password):
         if verify_password(password, self.console_auth["password"]):
             self.console_auth = None
             self.input.setEchoMode(QLineEdit.EchoMode.Normal)
-            self.output.insertPlainText("\\n")
+            self.output.insertPlainText("\n")
             self.show_prompt()
             return
 
         self.console_auth["attempts"] += 1
-        self.output.insertPlainText("\\n% Access denied.\\n")
+        self.output.insertPlainText("\n% Access denied.\n")
 
         if self.console_auth["attempts"] >= 3:
-            self.output.insertPlainText("Too many failed attempts. Console closed.\\n")
+            self.output.insertPlainText("Too many failed attempts. Console closed.\n")
             self.reject()
             return
 
