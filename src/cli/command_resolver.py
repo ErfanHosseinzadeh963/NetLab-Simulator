@@ -1,6 +1,9 @@
+from typing import ClassVar
+
+
 class CommandResolver:
 
-    COMMANDS = {
+    COMMANDS: ClassVar[dict] = {
         "user": [
             ("enable",),
             ("exit",),

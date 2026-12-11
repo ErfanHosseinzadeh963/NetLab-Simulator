@@ -3,7 +3,6 @@ import hashlib
 import hmac
 import secrets
 
-
 ALGORITHM = "pbkdf2_sha256"
 ITERATIONS = 600_000
 SALT_SIZE = 16

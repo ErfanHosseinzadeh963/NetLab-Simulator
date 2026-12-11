@@ -1,6 +1,6 @@
-from PySide6.QtWidgets import QGraphicsItem
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QPainter, QPen, QBrush, QColor
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen
+from PySide6.QtWidgets import QGraphicsItem
 
 
 class DeviceItem(QGraphicsItem):

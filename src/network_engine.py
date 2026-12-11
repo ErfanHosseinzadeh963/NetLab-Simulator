@@ -86,9 +86,8 @@ class NetworkEngine:
             current = queue.popleft()
 
             for interface in self._get_ip_configs(current):
-                if interface.ip == destination_ip:
-                    if current is not source:
-                        return current
+                if interface.ip == destination_ip and current is not source:
+                    return current
 
             for connection in current.connections:
                 neighbor = (
@@ -97,10 +96,12 @@ class NetworkEngine:
                     else connection.source
                 )
 
-                if neighbor not in visited:
-                    if neighbor.device_type in ("PC", "Switch", "Router"):
-                        visited.add(neighbor)
-                        queue.append(neighbor)
+                if (
+                    neighbor not in visited
+                    and neighbor.device_type in ("PC", "Switch", "Router")
+                ):
+                    visited.add(neighbor)
+                    queue.append(neighbor)
 
         return None
 

@@ -1,20 +1,20 @@
 import ipaddress
 
-from PySide6.QtWidgets import (
-    QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
-    QTabWidget,
-    QWidget,
-    QLabel,
-    QPushButton,
-    QLineEdit,
-    QTextEdit,
-    QComboBox,
-    QFormLayout,
-    QMessageBox,
-)
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTabWidget,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from src.network_engine import NetworkEngine
 
@@ -349,7 +349,7 @@ class PCWindow(QDialog):
                     destination_ip,
                     count=4
                 )
-            except Exception as error:
+            except ValueError as error:
                 return f"Ping error: {error}"
 
             return self.format_ping_result(result, destination_ip)

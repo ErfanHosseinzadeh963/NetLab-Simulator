@@ -1,7 +1,7 @@
-from src.security.passwords import hash_password, verify_password
-import hashlib
 import ipaddress
 import json
+
+from src.security.passwords import hash_password, verify_password
 
 
 class CLIParser:
@@ -204,10 +204,9 @@ class CLIParser:
             self.config.mode = "privileged"
             return ""
 
-        if cmd == "show":
-            if len(parts) > 1:
-                if parts[1].lower() == "version":
-                    return self.show_version()
+        if cmd == "show" and len(parts) > 1:
+            if parts[1].lower() == "version":
+                return self.show_version()
 
             return "% Invalid input detected"
 
@@ -585,14 +584,12 @@ class CLIParser:
         if cmd == "secret":
             if len(parts) < 2:
                 return "% Incomplete command"
-            raw_secret = " ".join(parts[1:])
             vty["secret_hash"] = hash_password(" ".join(parts[1:]))
             return ""
 
-        if cmd == "no" and len(parts) == 2:
-            if parts[1].lower() == "secret":
-                vty["secret_hash"] = None
-                return ""
+        if cmd == "no" and len(parts) == 2 and parts[1].lower() == "secret":
+            vty["secret_hash"] = None
+            return ""
 
         if cmd == "login":
             vty["login"] = True
@@ -1147,8 +1144,10 @@ class CLIParser:
 
             output.extend([
                 "",
-                f"Packets: Sent = {len(results)}, "
-                f"Received = {received}, Lost = {lost}",
+                (
+                    f"Packets: Sent = {len(results)}, "
+                    f"Received = {received}, Lost = {lost}"
+                ),
             ])
 
             return "\n".join(output)

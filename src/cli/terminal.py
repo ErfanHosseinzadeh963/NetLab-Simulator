@@ -1,19 +1,18 @@
-from src.security.passwords import verify_password
-import hashlib
 import ipaddress
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont, QTextCursor
 from PySide6.QtWidgets import (
     QDialog,
-    QVBoxLayout,
-    QTextEdit,
     QLineEdit,
+    QTextEdit,
+    QVBoxLayout,
 )
-from PySide6.QtGui import QFont, QTextCursor
-from PySide6.QtCore import Qt
 
-from src.cli.device_config import DeviceConfig
 from src.cli.cli_parser import CLIParser
+from src.cli.device_config import DeviceConfig
 from src.network_engine import NetworkEngine
+from src.security.passwords import verify_password
 
 
 class TerminalInput(QLineEdit):
@@ -300,9 +299,12 @@ class TerminalWindow(QDialog):
             if vty.get("transport_input") != "telnet":
                 raise ValueError("Telnet is not allowed on destination VTY.")
 
-            if vty.get("login"):
-                if not vty.get("secret_hash") and not vty.get("password"):
-                    raise ValueError("VTY login is enabled but no password is configured.")
+            if (
+                vty.get("login")
+                and not vty.get("secret_hash")
+                and not vty.get("password")
+            ):
+                raise ValueError("VTY login is enabled but no password is configured.")
 
             self.output.insertPlainText(
                 f"Trying {destination} ... Open\n"
@@ -433,35 +435,34 @@ class TerminalWindow(QDialog):
                 )
             return
 
-        if parts[0].lower() in ("int", "interface"):
-            if len(parts) == 2:
-                interfaces = [
-                    "GigabitEthernet",
-                    "FastEthernet",
-                    "Ethernet",
-                    "Vlan",
-                ]
+        if parts[0].lower() in ("int", "interface") and len(parts) == 2:
+            interfaces = [
+                "GigabitEthernet",
+                "FastEthernet",
+                "Ethernet",
+                "Vlan",
+            ]
 
-                matches = [
-                    interface for interface in interfaces
-                    if interface.lower().startswith(
-                        parts[1].lower()
-                    )
-                ]
+            matches = [
+                interface for interface in interfaces
+                if interface.lower().startswith(
+                    parts[1].lower()
+                )
+            ]
 
-                if len(matches) == 1:
-                    prefix = parts[0] + " "
-                    input_field.setText(
-                        prefix + matches[0] + " "
-                    )
+            if len(matches) == 1:
+                prefix = parts[0] + " "
+                input_field.setText(
+                    prefix + matches[0] + " "
+                )
 
-                    input_field.setCursorPosition(
-                        len(input_field.text())
-                    )
+                input_field.setCursorPosition(
+                    len(input_field.text())
+                )
 
-                elif len(matches) > 1:
-                    self.terminal.output.append(
-                        "\n" + "    ".join(matches)
-                    )
+            elif len(matches) > 1:
+                self.terminal.output.append(
+                    "\n" + "    ".join(matches)
+                )
 
-                return
+            return

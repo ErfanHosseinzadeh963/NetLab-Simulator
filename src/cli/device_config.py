@@ -1,7 +1,8 @@
-from src.security.passwords import hash_password, is_hashed
 import json
 import re
 from pathlib import Path
+
+from src.security.passwords import hash_password, is_hashed
 
 
 class DeviceConfig:

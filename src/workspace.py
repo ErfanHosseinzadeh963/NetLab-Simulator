@@ -1,9 +1,9 @@
-from PySide6.QtWidgets import QGraphicsView, QGraphicsScene
-from PySide6.QtGui import QColor, QPen, QPainter
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
-from src.devices import DeviceItem
 from src.connections import ConnectionItem
+from src.devices import DeviceItem
 
 
 class Workspace(QGraphicsView):

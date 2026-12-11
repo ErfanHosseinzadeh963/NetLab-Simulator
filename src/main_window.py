@@ -1,17 +1,10 @@
-from PySide6.QtWidgets import (
-    QMainWindow,
-    QWidget,
-    QHBoxLayout,
-    QToolBar,
-    QStatusBar
-)
-
 from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QStatusBar, QToolBar, QWidget
 
-from src.workspace import Workspace
-from src.device_panel import DevicePanel
 from src.cli.terminal import TerminalWindow
+from src.device_panel import DevicePanel
 from src.pc_window import PCWindow
+from src.workspace import Workspace
 
 
 class MainWindow(QMainWindow):
