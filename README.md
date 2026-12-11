@@ -1,16 +1,10 @@
 # NetLab-Simulator
 
-<p align="center">
-  <strong>A GUI-Based Network Simulator for Learning and Experimentation</strong>
-</p>
+<p align="center">   <strong>A GUI-Based Network Simulator for Learning and Experimentation</strong> </p>
 
-<p align="center">
-  An educational network simulator built with Python and PySide6, designed to make networking concepts easier to understand through visualization and hands-on practice.
-</p>
+<p align="center">   An educational network simulator built with Python and PySide6, designed to make networking concepts easier to understand through visualization and hands-on practice. </p>
 
-<p align="center">
-  <a href="README_FA.md">نسخه فارسی</a>
-</p>
+<p align="center">   <a href="README_FA.md">نسخه فارسی</a> |   <a href="https://github.com/ErfanHosseinzadeh963/NetLab-Simulator/releases/tag/v0.2.0">Latest Release: v0.2.0</a> </p>
 
 ---
 
@@ -38,7 +32,9 @@ The project focuses on networking fundamentals, practical experimentation, and C
 
 ### PC Desktop and Command Prompt
 
-![PC Desktop](screenshots/pc-desktop-command-prompt.png)
+![PC Desktop and Command Prompt](screenshots/pc-desktop-command-prompt.png)
+
+
 
 ---
 
@@ -51,6 +47,7 @@ The project focuses on networking fundamentals, practical experimentation, and C
 - Support for PCs, switches, and routers.
 - Visual connections between network devices.
 - Device-specific windows and terminals.
+- PC desktop and network configuration interface.
 
 ### Cisco-Inspired CLI
 
@@ -63,6 +60,7 @@ The project focuses on networking fundamentals, practical experimentation, and C
 - Interface administrative state management.
 - Running and startup configuration support.
 - Configuration saving and loading.
+- Common commands such as `show`, `configure terminal`, `interface`, `write memory`, and `ping`.
 
 ### Network Simulation
 
@@ -71,21 +69,31 @@ The project focuses on networking fundamentals, practical experimentation, and C
 - CDP and LLDP neighbor discovery simulation.
 - Simulated Telnet sessions.
 - VTY line configuration and password authentication.
+- Simulated communication between connected devices.
 
-> **Note:** Network protocols and device behavior are simulated internally. The application does not run Cisco IOS and does not provide a complete production networking stack.
+### Security Improvements
+
+Version 0.2.0 introduces improvements to password storage and authentication:
+
+- PBKDF2-HMAC-SHA256 password hashing.
+- Unique random salts for password hashes.
+- Improved Console and VTY password authentication.
+- Masked password input in Enable mode.
+- Sensitive credentials and password hashes are redacted from configuration output.
+- Backward compatibility with legacy password formats.
 
 ---
 
 ## Technology Stack
 
-| Technology | Purpose |
-|---|---|
-| Python 3.11+ | Main programming language |
-| PySide6 | Graphical user interface |
+| Technology       | Purpose                    |
+| ---------------- | -------------------------- |
+| Python 3.11+     | Main programming language  |
+| PySide6          | Graphical user interface   |
 | Qt Graphics View | Network topology workspace |
-| Poetry | Dependency management |
-| pytest | Automated testing |
-| Ruff | Code quality and linting |
+| Poetry           | Dependency management      |
+| pytest           | Automated testing          |
+| Ruff             | Code quality and linting   |
 
 ---
 
@@ -107,6 +115,8 @@ NetLab-Simulator/
 │   │   ├── command_resolver.py
 │   │   ├── device_config.py
 │   │   └── terminal.py
+│   ├── security/
+│   │   └── passwords.py
 │   ├── connections.py
 │   ├── device_panel.py
 │   ├── devices.py
@@ -116,6 +126,7 @@ NetLab-Simulator/
 │   ├── project_manager.py
 │   └── workspace.py
 ├── tests/
+│   └── test_passwords.py
 ├── main.py
 ├── pyproject.toml
 ├── poetry.lock
@@ -127,10 +138,10 @@ NetLab-Simulator/
 
 ## Requirements
 
-- Linux (Ubuntu recommended)
-- Python 3.11 or newer
-- Python version below 3.16
-- Poetry
+- Linux (Ubuntu recommended).
+- Python 3.11 or newer.
+- Python version below 3.16.
+- Poetry.
 
 ## Installation
 
@@ -147,4 +158,134 @@ cd NetLab-Simulator
 poetry install
 ```
 
-### 3. Run
+### 3. Run the Application
+
+```bash
+poetry run python main.py
+```
+
+---
+
+## Getting Started
+
+1. Launch NetLab-Simulator.
+2. Add PCs, switches, and routers to the workspace.
+3. Connect devices using the connection tool.
+4. Open a device window or terminal.
+5. Configure network interfaces using the CLI.
+6. Review device configurations.
+7. Use `ping` to test simulated network connectivity.
+
+---
+
+## CLI Examples
+
+The following example demonstrates common Cisco-inspired configuration commands:
+
+```text
+Router> enable
+
+Router# configure terminal
+
+Router(config)# hostname R1
+
+R1(config)# interface GigabitEthernet0/0
+
+R1(config-if)# ip address 192.168.1.1 255.255.255.0
+
+R1(config-if)# no shutdown
+
+R1(config-if)# exit
+
+R1(config)# end
+
+R1# show ip interface brief
+
+R1# show running-config
+
+R1# write memory
+```
+
+Available commands depend on the device type and the features currently implemented in the simulator.
+
+---
+
+## Testing
+
+Run the automated tests:
+
+```bash
+poetry run python -m pytest -v
+```
+
+Run Ruff:
+
+```bash
+poetry run ruff check .
+```
+
+Check Python compilation:
+
+```bash
+poetry run python -m compileall -q src tests
+```
+
+### Version 0.2.0 Validation
+
+| Check              | Result            |
+| ------------------ | ----------------- |
+| Automated tests    | 6 passed          |
+| Ruff               | All checks passed |
+| Python compilation | Passed            |
+
+---
+
+## Roadmap
+
+Planned improvements for future releases include:
+
+- More complete routing and switching simulation.
+- DHCP implementation.
+- SSH session simulation.
+- Expanded network protocol support.
+- Improved packet visualization.
+- Additional Cisco-inspired CLI commands.
+- More automated tests.
+- Structured networking labs and exercises.
+
+---
+
+## Current Limitations
+
+NetLab-Simulator is an educational project and is not intended to replace Cisco Packet Tracer, GNS3, or real networking equipment.
+
+- Device behavior is simulated internally using Python.
+- The application does not run actual Cisco IOS.
+- Network protocols and device behavior are simplified.
+- Telnet sessions are internally simulated and do not use real TCP Telnet connections.
+- Not all networking protocols and commands are implemented.
+- Some features are still under development.
+
+---
+
+## Contributing
+
+Contributions, suggestions, and bug reports are welcome.
+
+If you encounter an issue or have an idea for improving the project, please open an issue or submit a pull request.
+
+[Report an Issue](https://github.com/ErfanHosseinzadeh963/NetLab-Simulator/issues)
+
+---
+
+## Developer
+
+**Erfan Hosseinzadeh**
+
+GitHub: [@ErfanHosseinzadeh963](https://github.com/ErfanHosseinzadeh963)
+
+---
+
+**NetLab-Simulator**
+
+Built for learning, experimenting, and teaching networking concepts.
