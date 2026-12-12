@@ -16,6 +16,9 @@ class DeviceConfig:
         self.auth_return_mode = "privileged"
         self.default_gateway = None
 
+        # Static routing table
+        self.static_routes = []
+
         self.console = {
             "password": None,
             "login": False,
@@ -45,7 +48,6 @@ class DeviceConfig:
                 "GigabitEthernet0/2",
                 "Vlan1",
             ]
-
         else:
             interface_names = ["Ethernet0"]
 
@@ -79,6 +81,7 @@ class DeviceConfig:
             "hostname": self.hostname,
             "enable_secret": self.enable_secret,
             "default_gateway": self.default_gateway,
+            "static_routes": self.static_routes,
             "console": self.console,
             "vty": self.vty,
             "interfaces": self.interfaces,
@@ -117,23 +120,63 @@ class DeviceConfig:
             )
 
             self.enable_secret = data.get("enable_secret")
-            if self.enable_secret and not is_hashed(self.enable_secret):
-                self.enable_secret = hash_password(self.enable_secret)
+
+            if self.enable_secret and not is_hashed(
+                self.enable_secret
+            ):
+                self.enable_secret = hash_password(
+                    self.enable_secret
+                )
+
             self.default_gateway = data.get("default_gateway")
 
+            # Load static routes without breaking old configs.
+            saved_routes = data.get("static_routes", [])
+
+            if isinstance(saved_routes, list):
+                self.static_routes = [
+                    route
+                    for route in saved_routes
+                    if (
+                        isinstance(route, dict)
+                        and all(
+                            key in route
+                            for key in (
+                                "network",
+                                "mask",
+                                "next_hop",
+                            )
+                        )
+                    )
+                ]
+
             self.console.update(data.get("console", {}))
+
             console_password = self.console.get("password")
-            if console_password and not is_hashed(console_password):
-                self.console["password"] = hash_password(console_password)
+
+            if console_password and not is_hashed(
+                console_password
+            ):
+                self.console["password"] = hash_password(
+                    console_password
+                )
+
             self.vty.update(data.get("vty", {}))
+
             vty_password = self.vty.get("password")
+
             if vty_password and not is_hashed(vty_password):
-                self.vty["password"] = hash_password(vty_password)
+                self.vty["password"] = hash_password(
+                    vty_password
+                )
 
             saved_interfaces = data.get("interfaces", {})
 
             for name, saved in saved_interfaces.items():
-                if name in self.interfaces and isinstance(saved, dict):
+                if name in self.interfaces and isinstance(
+                    saved,
+                    dict
+                ):
                     self.interfaces[name].update({
                         key: saved.get(
                             key,
