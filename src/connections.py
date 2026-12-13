@@ -1,6 +1,6 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPen
-from PySide6.QtWidgets import QGraphicsItem, QGraphicsLineItem
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsLineItem, QMessageBox
 
 
 class ConnectionItem(QGraphicsLineItem):
@@ -12,6 +12,7 @@ class ConnectionItem(QGraphicsLineItem):
         self.target = target
         self.source_port = source_port
         self.target_port = target_port
+        self.cable_type = "Ethernet (Copper)"
 
         self.setPen(
             QPen(
@@ -66,3 +67,23 @@ class ConnectionItem(QGraphicsLineItem):
 
         if self in self.target.connections:
             self.target.connections.remove(self)
+
+
+    def mouseDoubleClickEvent(self, event):
+        details = (
+            f"Connection Details\\n\\n"
+            f"Source Device: {self.source.name}\\n"
+            f"Source Port: {self.source_port or 'Unknown'}\\n\\n"
+            f"Destination Device: {self.target.name}\\n"
+            f"Destination Port: {self.target_port or 'Unknown'}\\n\\n"
+            f"Cable Type: {self.cable_type}\\n"
+            f"Status: Connected"
+        )
+
+        QMessageBox.information(
+            None,
+            "Cable Information",
+            details
+        )
+
+        super().mouseDoubleClickEvent(event)

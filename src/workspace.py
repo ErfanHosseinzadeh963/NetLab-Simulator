@@ -1,6 +1,6 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
+from PySide6.QtWidgets import QGraphicsScene, QGraphicsView, QInputDialog
 
 from src.connections import ConnectionItem
 from src.devices import DeviceItem
@@ -172,6 +172,37 @@ class Workspace(QGraphicsView):
 
         return None
 
+    def select_device_port(self, device):
+        used_ports = {
+            connection.port_for(device)
+            for connection in device.connections
+        }
+
+        free_ports = [
+            port for port in self.get_device_ports(device)
+            if port not in used_ports
+        ]
+
+        if not free_ports:
+            self.status_message.emit(
+                f"No free interfaces on {device.name}"
+            )
+            return None
+
+        port, accepted = QInputDialog.getItem(
+            self,
+            "Select Interface",
+            f"Choose interface for {device.name}:",
+            free_ports,
+            0,
+            False
+        )
+
+        if not accepted:
+            return None
+
+        return port
+
     def handle_cable_selection(self, device):
         if self.pending_device is None:
             self.pending_device = device
@@ -201,13 +232,13 @@ class Workspace(QGraphicsView):
                 self.pending_device = None
                 return
 
-        source_port = self.get_free_port(source)
-        target_port = self.get_free_port(target)
+        source_port = self.select_device_port(source)
+        if source_port is None:
+            self.pending_device = None
+            return
 
-        if source_port is None or target_port is None:
-            self.status_message.emit(
-                "No free interface available on one of the devices"
-            )
+        target_port = self.select_device_port(target)
+        if target_port is None:
             self.pending_device = None
             return
 

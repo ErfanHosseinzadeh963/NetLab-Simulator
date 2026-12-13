@@ -286,7 +286,7 @@ class CLIParser:
                 and len(parts) >= 3
                 and parts[2].lower() == "route"
             ):
-                return "% Routing table display is not implemented yet"
+                return self.show_ip_route()
 
             if sub == "cdp":
                 if len(parts) >= 3 and parts[2].lower() == "neighbors":
@@ -409,6 +409,34 @@ class CLIParser:
             return "% Invalid input detected"
 
         if cmd == "no":
+            if len(parts) == 5 and parts[1].lower() == "ip" and parts[2].lower() == "route":
+                if self.config.device_type != "Router":
+                    return "% Static routes are supported only on Routers"
+
+                try:
+                    network = ipaddress.IPv4Network(
+                        f"{parts[3]}/{parts[4]}",
+                        strict=False
+                    )
+
+                    before = len(self.config.static_routes)
+
+                    self.config.static_routes[:] = [
+                        route for route in self.config.static_routes
+                        if not (
+                            route.get("network") == str(network.network_address)
+                            and route.get("mask") == str(network.netmask)
+                        )
+                    ]
+
+                    if len(self.config.static_routes) == before:
+                        return "% Static route not found"
+
+                    return ""
+
+                except ValueError:
+                    return "% Invalid network or subnet mask"
+
             if len(parts) == 3 and parts[1].lower() == "enable" and parts[2].lower() == "secret":
                 self.config.enable_secret = None
                 return ""
@@ -466,8 +494,44 @@ class CLIParser:
             self.config.enable_secret = hash_password(" ".join(parts[1:]))
             return ""
 
-        # DEFAULT GATEWAY
+        # IP CONFIGURATION
         if cmd == "ip":
+            if len(parts) >= 2 and parts[1].lower() == "route":
+                if self.config.device_type != "Router":
+                    return "% Static routes are supported only on Routers"
+
+                if len(parts) != 5:
+                    return "% Usage: ip route <NETWORK> <MASK> <NEXT-HOP>"
+
+                try:
+                    network = ipaddress.IPv4Network(
+                        f"{parts[2]}/{parts[3]}",
+                        strict=False
+                    )
+                    next_hop = str(ipaddress.IPv4Address(parts[4]))
+
+                    route = {
+                        "network": str(network.network_address),
+                        "mask": str(network.netmask),
+                        "next_hop": next_hop,
+                    }
+
+                    routes = self.config.static_routes
+
+                    routes[:] = [
+                        item for item in routes
+                        if not (
+                            item.get("network") == route["network"]
+                            and item.get("mask") == route["mask"]
+                        )
+                    ]
+
+                    routes.append(route)
+                    return ""
+
+                except ValueError:
+                    return "% Invalid network, subnet mask or next-hop"
+
             if (
                 len(parts) >= 3
                 and parts[1].lower() == "default-gateway"
@@ -836,37 +900,25 @@ class CLIParser:
     # ==================================================
 
     def resolve_interface(self, parts):
-        name = "".join(parts).lower()
+        name = "".join(str(part) for part in parts).lower()
+        name = name.replace(" ", "")
 
         aliases = {
             "gigabitethernet": "gigabitethernet",
             "gig": "gigabitethernet",
             "gi": "gigabitethernet",
-
             "fastethernet": "fastethernet",
             "fast": "fastethernet",
             "fa": "fastethernet",
-
             "ethernet": "ethernet",
             "eth": "ethernet",
-
             "vlan": "vlan",
         }
 
         for alias, full_name in aliases.items():
             if name.startswith(alias):
-                suffix = name[len(alias):]
-
-                for existing in self.config.interfaces:
-                    existing_lower = existing.lower()
-
-                    if not existing_lower.startswith(full_name):
-                        continue
-
-                    existing_suffix = existing_lower[len(full_name):]
-
-                    if suffix == existing_suffix:
-                        return existing
+                name = full_name + name[len(alias):]
+                break
 
         for existing in self.config.interfaces:
             if existing.lower() == name:
@@ -894,6 +946,63 @@ class CLIParser:
     # SHOW RUNNING CONFIGURATION
     # ==================================================
 
+    def show_ip_route(self):
+        lines = [
+            "Codes: C - Connected, S - Static",
+            "",
+            "Gateway of last resort is not set",
+            "",
+        ]
+
+        connected = []
+
+        for name, interface in self.config.interfaces.items():
+            if not interface.get("enabled"):
+                continue
+
+            ip = interface.get("ip_address")
+            mask = interface.get("subnet_mask")
+
+            if not ip or not mask:
+                continue
+
+            try:
+                network = ipaddress.IPv4Interface(
+                    f"{ip}/{mask}"
+                ).network
+
+                connected.append((network, name, ip))
+
+            except ValueError:
+                continue
+
+        for network, name, ip in connected:
+            lines.append(
+                f"C    {network} is directly connected, {name}"
+            )
+            lines.append(
+                f"L    {ip}/32 is directly connected, {name}"
+            )
+
+        for route in self.config.static_routes:
+            try:
+                network = ipaddress.IPv4Network(
+                    f"{route['network']}/{route['mask']}",
+                    strict=False
+                )
+
+                lines.append(
+                    f"S    {network} [1/0] via {route['next_hop']}"
+                )
+
+            except (ValueError, KeyError):
+                continue
+
+        if not connected and not self.config.static_routes:
+            lines.append("% No routes in routing table")
+
+        return "\\n".join(lines)
+
     def show_running_config(self):
         lines = [
             f"hostname {self.config.hostname}",
@@ -908,6 +1017,12 @@ class CLIParser:
         if self.config.default_gateway:
             lines.append(
                 f"ip default-gateway {self.config.default_gateway}"
+            )
+
+        for route in self.config.static_routes:
+            lines.append(
+                f"ip route {route['network']} "
+                f"{route['mask']} {route['next_hop']}"
             )
 
         for name, interface in self.config.interfaces.items():
@@ -1003,6 +1118,12 @@ class CLIParser:
             if gateway:
                 lines.append(
                     f"ip default-gateway {gateway}"
+                )
+
+            for route in data.get("static_routes", []):
+                lines.append(
+                    f"ip route {route['network']} "
+                    f"{route['mask']} {route['next_hop']}"
                 )
 
             for name, interface in data.get(
