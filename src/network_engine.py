@@ -1,17 +1,21 @@
 from collections import deque
-from ipaddress import IPv4Address, IPv4Interface
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
 
 class NetworkEngine:
+    MAX_HOPS = 16
 
     def _get_ip_configs(self, device):
         configs = []
 
         if device.device_type == "PC":
             network = getattr(device, "network_config", {})
-
-            ip = network.get("ip_address") or device.ip_address
-            mask = network.get("subnet_mask") or device.subnet_mask
+            ip = network.get("ip_address") or getattr(
+                device, "ip_address", None
+            )
+            mask = network.get("subnet_mask") or getattr(
+                device, "subnet_mask", None
+            )
 
             if ip and mask:
                 try:
@@ -22,50 +26,83 @@ class NetworkEngine:
             return configs
 
         cli = getattr(device, "cli_config", None)
+        if not cli:
+            return configs
 
-        if cli:
-            for interface in cli.interfaces.values():
-                ip = interface.get("ip_address")
-                mask = interface.get("subnet_mask")
+        for data in cli.interfaces.values():
+            ip = data.get("ip_address")
+            mask = data.get("subnet_mask")
 
-                if not ip or not mask or not interface.get("enabled"):
-                    continue
+            if not ip or not mask or not data.get("enabled"):
+                continue
 
-                try:
-                    configs.append(IPv4Interface(f"{ip}/{mask}"))
-                except ValueError:
-                    pass
+            try:
+                configs.append(IPv4Interface(f"{ip}/{mask}"))
+            except ValueError:
+                continue
 
         return configs
 
     def _get_gateway(self, device):
         if device.device_type == "PC":
-            return device.network_config.get("gateway")
+            return getattr(device, "network_config", {}).get("gateway")
 
         cli = getattr(device, "cli_config", None)
+        return cli.default_gateway if cli else None
 
-        if cli:
-            return cli.default_gateway
+    @staticmethod
+    def _neighbor(connection, device):
+        return connection.neighbor_for(device)
+
+    def _find_l2_target(self, start, target_ip, egress_interface=None):
+        """Find a target through switches without crossing another router."""
+        queue = deque([(start, [start])])
+        visited = {start}
+
+        while queue:
+            current, path = queue.popleft()
+
+            for connection in current.connections:
+                if current is start and egress_interface:
+                    port = connection.port_for(current)
+                    if port and port != egress_interface:
+                        continue
+
+                neighbor = self._neighbor(connection, current)
+
+                if neighbor in visited:
+                    continue
+
+                if neighbor.device_type not in ("PC", "Switch", "Router"):
+                    continue
+
+                new_path = path + [neighbor]
+
+                for interface in self._get_ip_configs(neighbor):
+                    if interface.ip == target_ip:
+                        return new_path
+
+                if neighbor.device_type == "Switch":
+                    visited.add(neighbor)
+                    queue.append((neighbor, new_path))
 
         return None
 
-    def _find_path(self, source, destination):
-        queue = deque([[source]])
+    def _find_device(self, source, destination_ip):
+        """Locate a configured IP in the physical topology."""
+        queue = deque([source])
         visited = {source}
 
         while queue:
-            path = queue.popleft()
-            current = path[-1]
+            current = queue.popleft()
 
-            if current is destination:
-                return path
+            if current is not source:
+                for interface in self._get_ip_configs(current):
+                    if interface.ip == destination_ip:
+                        return current
 
             for connection in current.connections:
-                neighbor = (
-                    connection.target
-                    if connection.source is current
-                    else connection.source
-                )
+                neighbor = self._neighbor(connection, current)
 
                 if neighbor in visited:
                     continue
@@ -74,98 +111,221 @@ class NetworkEngine:
                     continue
 
                 visited.add(neighbor)
-                queue.append(path + [neighbor])
+                queue.append(neighbor)
 
         return None
 
-    def _find_device(self, source, destination_ip):
-        queue = deque([source])
-        visited = {source}
+    def _connected_route(self, router, destination_ip):
+        for interface in self._get_ip_configs(router):
+            if destination_ip in interface.network:
+                return {
+                    "type": "connected",
+                    "network": interface.network,
+                    "interface": interface,
+                    "next_hop": None,
+                }
 
-        while queue:
-            current = queue.popleft()
+        return None
 
-            for interface in self._get_ip_configs(current):
-                if interface.ip == destination_ip and current is not source:
-                    return current
+    def _best_route(self, router, destination_ip):
+        """Return the longest-prefix matching connected or static route."""
+        candidates = []
 
-            for connection in current.connections:
-                neighbor = (
-                    connection.target
-                    if connection.source is current
-                    else connection.source
+        for interface in self._get_ip_configs(router):
+            if destination_ip in interface.network:
+                candidates.append({
+                    "type": "connected",
+                    "network": interface.network,
+                    "interface": interface,
+                    "next_hop": None,
+                })
+
+        cli = getattr(router, "cli_config", None)
+
+        if cli:
+            for route in cli.static_routes:
+                try:
+                    network = IPv4Network(
+                        f"{route['network']}/{route['mask']}",
+                        strict=False,
+                    )
+                    next_hop = IPv4Address(route["next_hop"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+
+                if destination_ip not in network:
+                    continue
+
+                egress = next(
+                    (
+                        interface
+                        for interface in self._get_ip_configs(router)
+                        if next_hop in interface.network
+                    ),
+                    None,
                 )
 
-                if (
-                    neighbor not in visited
-                    and neighbor.device_type in ("PC", "Switch", "Router")
-                ):
-                    visited.add(neighbor)
-                    queue.append(neighbor)
+                if egress is None:
+                    continue
 
-        return None
+                candidates.append({
+                    "type": "static",
+                    "network": network,
+                    "interface": egress,
+                    "next_hop": next_hop,
+                })
 
-    def _check_routing(self, source, destination, source_ip, destination_ip):
-        path = self._find_path(source, destination)
+        if not candidates:
+            return None
 
-        if not path:
-            raise ValueError("No network path to destination.")
-
-        routers = [
-            device for device in path
-            if device.device_type == "Router"
-        ]
-
-        if not routers:
-            raise ValueError("No router found on the network path.")
-
-        if len(routers) > 1:
-            raise ValueError("Multiple-router routing is not supported yet.")
-
-        router = routers[0]
-        router_interfaces = self._get_ip_configs(router)
-
-        source_network = source_ip.network
-        destination_network = destination_ip.network
-
-        router_source = next(
-            (
-                interface for interface in router_interfaces
-                if interface.network == source_network
-            ),
-            None
+        return max(
+            candidates,
+            key=lambda item: item["network"].prefixlen,
         )
 
-        router_destination = next(
-            (
-                interface for interface in router_interfaces
-                if interface.network == destination_network
-            ),
-            None
-        )
+    def _route_from_router(self, router, destination_ip, visited):
+        if router in visited:
+            raise ValueError("Routing loop detected.")
 
-        if not router_source or not router_destination:
+        if len(visited) >= self.MAX_HOPS:
+            raise ValueError("Maximum routing hop count exceeded.")
+
+        visited = set(visited)
+        visited.add(router)
+
+        # A router can be the destination through one of its own interfaces.
+        if any(
+            interface.ip == destination_ip
+            for interface in self._get_ip_configs(router)
+        ):
+            return [router]
+
+        route = self._best_route(router, destination_ip)
+
+        if route is None:
             raise ValueError(
-                "Router does not have active interfaces "
-                "for both networks."
+                f"No route to {destination_ip} on {router.name}."
             )
 
-        if source.device_type != "Router":
-            gateway = self._get_gateway(source)
+        interface_name = None
 
-            if not gateway:
-                raise ValueError("Default gateway is not configured.")
+        cli = getattr(router, "cli_config", None)
+        if cli:
+            for name, data in cli.interfaces.items():
+                if (
+                    data.get("ip_address") == str(route["interface"].ip)
+                    and data.get("subnet_mask")
+                ):
+                    interface_name = name
+                    break
 
-            if str(router_source.ip) != gateway:
-                raise ValueError("Incorrect default gateway.")
+        if route["type"] == "connected":
+            path = self._find_l2_target(
+                router,
+                destination_ip,
+                interface_name,
+            )
 
-        return path
+            if path is None:
+                raise ValueError(
+                    f"Destination {destination_ip} is not reachable "
+                    f"on {router.name}'s connected network."
+                )
+
+            return path
+
+        next_hop = route["next_hop"]
+        path = self._find_l2_target(
+            router,
+            next_hop,
+            interface_name,
+        )
+
+        if not path:
+            raise ValueError(
+                f"Next-hop {next_hop} is not reachable from {router.name}."
+            )
+
+        next_router = path[-1]
+
+        if next_router.device_type != "Router":
+            raise ValueError(
+                f"Next-hop {next_hop} is not a router."
+            )
+
+        remaining = self._route_from_router(
+            next_router,
+            destination_ip,
+            visited,
+        )
+
+        return path + remaining[1:]
+
+    def _build_path(self, source, destination_ip, source_interface):
+        if destination_ip in source_interface.network:
+            path = self._find_l2_target(source, destination_ip)
+            if path is None:
+                raise ValueError("No direct network path to destination.")
+            return path
+
+        if source.device_type == "Router":
+            return self._route_from_router(
+                source,
+                destination_ip,
+                set(),
+            )
+
+        gateway = self._get_gateway(source)
+
+        if not gateway:
+            raise ValueError("Default gateway is not configured.")
+
+        try:
+            gateway_ip = IPv4Address(gateway)
+        except ValueError:
+            raise ValueError("Invalid default gateway.")
+
+        if gateway_ip not in source_interface.network:
+            raise ValueError("Default gateway is outside the source subnet.")
+
+        first_hop = self._find_l2_target(source, gateway_ip)
+
+        if not first_hop:
+            raise ValueError("Default gateway is not reachable.")
+
+        router = first_hop[-1]
+
+        if router.device_type != "Router":
+            raise ValueError("Default gateway does not belong to a router.")
+
+        router_interface = next(
+            (
+                interface
+                for interface in self._get_ip_configs(router)
+                if interface.ip == gateway_ip
+            ),
+            None,
+        )
+
+        if router_interface is None:
+            raise ValueError("Gateway interface is not active.")
+
+        remaining = self._route_from_router(
+            router,
+            destination_ip,
+            set(),
+        )
+
+        return first_hop + remaining[1:]
 
     def ping(self, source, destination_ip, count=4):
         try:
             destination_ip = IPv4Address(destination_ip)
         except ValueError:
             raise ValueError("Invalid destination IPv4 address.")
+
+        if count < 1:
+            raise ValueError("Ping count must be at least 1.")
 
         source_interfaces = self._get_ip_configs(source)
 
@@ -187,14 +347,13 @@ class NetworkEngine:
         if destination is None:
             raise ValueError("Destination host is unreachable.")
 
-        destination_interfaces = self._get_ip_configs(destination)
-
         destination_interface = next(
             (
-                interface for interface in destination_interfaces
+                interface
+                for interface in self._get_ip_configs(destination)
                 if interface.ip == destination_ip
             ),
-            None
+            None,
         )
 
         if destination_interface is None:
@@ -202,46 +361,46 @@ class NetworkEngine:
 
         source_interface = next(
             (
-                interface for interface in source_interfaces
+                interface
+                for interface in source_interfaces
                 if destination_ip in interface.network
             ),
-            None
+            None,
         )
 
-        # Direct communication inside the same subnet
-        if source_interface:
-            path = self._find_path(source, destination)
+        if source_interface is None:
+            gateway = self._get_gateway(source)
 
-            if not path:
-                raise ValueError("No network path to destination.")
+            if source.device_type != "Router":
+                if not gateway:
+                    raise ValueError("Default gateway is not configured.")
 
-        else:
-            # Find source interface connected to the router
-            path = self._check_routing(
-                source,
-                destination,
-                source_interfaces[0],
-                destination_interface
-            )
+                try:
+                    gateway_ip = IPv4Address(gateway)
+                except ValueError:
+                    raise ValueError("Invalid default gateway.")
 
-            source_interface = next(
-                (
-                    interface for interface in source_interfaces
-                    if any(
-                        router_interface.network == interface.network
-                        for router_interface in self._get_ip_configs(
-                            next(
-                                device for device in path
-                                if device.device_type == "Router"
-                            )
-                        )
+                source_interface = next(
+                    (
+                        interface
+                        for interface in source_interfaces
+                        if gateway_ip in interface.network
+                    ),
+                    None,
+                )
+
+                if source_interface is None:
+                    raise ValueError(
+                        "No source interface can reach the default gateway."
                     )
-                ),
-                None
-            )
+            else:
+                source_interface = source_interfaces[0]
 
-            if source_interface is None:
-                raise ValueError("No valid source interface for routing.")
+        path = self._build_path(
+            source,
+            destination_ip,
+            source_interface,
+        )
 
         results = []
 
