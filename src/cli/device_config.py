@@ -15,6 +15,10 @@ class DeviceConfig:
         self.current_interface = None
         self.auth_return_mode = "privileged"
         self.default_gateway = None
+        self.domain_name = None
+        self.ssh_rsa_bits = 0
+        self.ssh_enabled = False
+        self.local_users = {}
 
         # Static routing table
         self.static_routes = []
@@ -29,6 +33,7 @@ class DeviceConfig:
             "secret_hash": None,
             "login": False,
             "transport_input": "telnet",
+            "login_local": False,
         }
 
         self.interfaces = {}
@@ -81,6 +86,10 @@ class DeviceConfig:
             "hostname": self.hostname,
             "enable_secret": self.enable_secret,
             "default_gateway": self.default_gateway,
+            "domain_name": self.domain_name,
+            "ssh_rsa_bits": self.ssh_rsa_bits,
+            "ssh_enabled": self.ssh_enabled,
+            "local_users": self.local_users,
             "static_routes": self.static_routes,
             "console": self.console,
             "vty": self.vty,
@@ -129,6 +138,16 @@ class DeviceConfig:
                 )
 
             self.default_gateway = data.get("default_gateway")
+            self.domain_name = data.get("domain_name")
+            self.ssh_rsa_bits = int(data.get("ssh_rsa_bits", 0) or 0)
+            self.ssh_enabled = bool(data.get("ssh_enabled", False))
+            saved_users = data.get("local_users", {})
+            if isinstance(saved_users, dict):
+                self.local_users = {
+                    str(name): str(value)
+                    for name, value in saved_users.items()
+                    if name and value
+                }
 
             # Load static routes without breaking old configs.
             saved_routes = data.get("static_routes", [])

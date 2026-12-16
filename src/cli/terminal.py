@@ -89,6 +89,7 @@ class TerminalWindow(QDialog):
 
         self.telnet_sessions = []
         self.telnet_auth = None
+        self.ssh_auth = None
         self.console_auth = None
 
         self.setWindowTitle(
@@ -185,6 +186,11 @@ class TerminalWindow(QDialog):
         self.input.clear()
         self.output.moveCursor(QTextCursor.MoveOperation.End)
 
+        # SSH USERNAME/PASSWORD AUTHENTICATION
+        if self.ssh_auth is not None:
+            self._handle_ssh_auth(command)
+            return
+
         # LOCAL CONSOLE PASSWORD AUTHENTICATION
         if self.console_auth is not None:
             self._handle_console_auth(command)
@@ -234,6 +240,13 @@ class TerminalWindow(QDialog):
             if not result.endswith("\n"):
                 self.output.insertPlainText("\n")
 
+        # START SSH CONNECTION
+        if self.parser.ssh_request:
+            request = self.parser.ssh_request
+            self.parser.ssh_request = None
+            self._start_ssh(request["address"], request.get("username"))
+            return
+
         # START TELNET CONNECTION
         if self.parser.telnet_request:
             destination = self.parser.telnet_request
@@ -267,6 +280,91 @@ class TerminalWindow(QDialog):
             return
 
         self.output.insertPlainText("Password: ")
+
+    def _start_ssh(self, destination_ip, username=None):
+        try:
+            destination = ipaddress.IPv4Address(destination_ip)
+            # Reuse the simulator's existing topology reachability and device lookup.
+            self.network_engine.ping(self.device, str(destination), count=1)
+            target = self.network_engine._find_device(self.device, destination)
+            if target is None:
+                raise ValueError("Destination device was not found.")
+
+            if not hasattr(target, "cli_config"):
+                target.cli_config = DeviceConfig(target.device_type, target.name)
+
+            target_config = target.cli_config
+            vty = target_config.vty
+            if vty.get("transport_input") not in ("ssh", "all"):
+                raise ValueError("SSH is not allowed on destination VTY.")
+            if not target_config.ssh_enabled or not target_config.ssh_rsa_bits:
+                raise ValueError("SSH server is not enabled on destination.")
+            if not vty.get("login_local") or not target_config.local_users:
+                raise ValueError("Configure VTY login local and a local username.")
+
+            self.output.insertPlainText(
+                f"Opening simulated SSH connection to {destination} ...\n"
+                "NOTICE: Educational simulation only; traffic is NOT encrypted.\n"
+            )
+            self.telnet_sessions.append((self.device, self.config, self.parser))
+            self.device = target
+            self.config = target_config
+            self.config.mode = "user"
+            self.parser = CLIParser(self.config)
+            self.parser.device = target
+            self.parser.network_engine = self.network_engine
+            self.setWindowTitle(f"NetLab-Simulator SSH - {target.name}")
+
+            self.ssh_auth = {
+                "username": username,
+                "attempts": 0,
+                "awaiting_username": not bool(username),
+            }
+            self.input.setEchoMode(
+                QLineEdit.EchoMode.Normal if not username
+                else QLineEdit.EchoMode.Password
+            )
+            self.output.insertPlainText(
+                "Username: " if not username else f"Password for {username}: "
+            )
+        except (ValueError, AttributeError) as error:
+            self.output.insertPlainText(f"% SSH connection failed: {error}\n")
+            self.show_prompt()
+
+    def _handle_ssh_auth(self, value):
+        auth = self.ssh_auth
+        if auth["awaiting_username"]:
+            if value not in self.config.local_users:
+                auth["attempts"] += 1
+                self.output.insertPlainText("\n% Authentication failed.\nUsername: ")
+                if auth["attempts"] >= 3:
+                    self.ssh_auth = None
+                    self._return_telnet()
+                    self.show_prompt()
+                return
+            auth["username"] = value
+            auth["awaiting_username"] = False
+            self.input.setEchoMode(QLineEdit.EchoMode.Password)
+            self.output.insertPlainText("\nPassword: ")
+            return
+
+        stored_hash = self.config.local_users.get(auth["username"])
+        if stored_hash and verify_password(value, stored_hash):
+            self.ssh_auth = None
+            self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+            self.output.insertPlainText("\nAuthenticated.\n")
+            self.show_prompt()
+            return
+
+        auth["attempts"] += 1
+        self.output.insertPlainText("\n% Authentication failed.\n")
+        if auth["attempts"] >= 3:
+            self.output.insertPlainText("Connection closed by remote host.\n")
+            self.ssh_auth = None
+            self._return_telnet()
+            self.show_prompt()
+        else:
+            self.output.insertPlainText("Password: ")
 
     def _start_telnet(self, destination_ip):
         try:

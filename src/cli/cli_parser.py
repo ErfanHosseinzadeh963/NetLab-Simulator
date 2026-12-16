@@ -8,6 +8,7 @@ class CLIParser:
     def __init__(self, device_config):
         self.config = device_config
         self.telnet_request = None
+        self.ssh_request = None
         if not hasattr(self.config, 'cdp_enabled'):
             self.config.cdp_enabled = True
         if not hasattr(self.config, 'lldp_enabled'):
@@ -20,6 +21,7 @@ class CLIParser:
     def execute(self, command):
         command = command.strip()
         self.telnet_request = None
+        self.ssh_request = None
 
         if not command:
             return ""
@@ -101,6 +103,9 @@ class CLIParser:
             "en": "enable",
             "dis": "disable",
             "tel": "telnet",
+            "dom": "domain-name",
+            "trans": "transport",
+            "inp": "input",
 
             # Show commands
             "run": "running-config",
@@ -272,6 +277,12 @@ class CLIParser:
             if sub == "version":
                 return self.show_version()
 
+            if sub == "ip" and len(parts) >= 3 and parts[2].lower() == "ssh":
+                return self.show_ip_ssh()
+
+            if sub == "ssh":
+                return self.show_ssh()
+
             if (
                 sub == "ip"
                 and len(parts) >= 4
@@ -364,6 +375,23 @@ class CLIParser:
             except ipaddress.AddressValueError:
                 return "% Invalid IPv4 address"
 
+            return ""
+
+        # SSH CLIENT (educational simulation)
+        if cmd == "ssh":
+            if len(parts) == 2:
+                username, address = None, parts[1]
+            elif len(parts) == 4 and parts[1].lower() == "-l":
+                username, address = parts[2], parts[3]
+            else:
+                return "% Usage: ssh [-l username] <IPv4-address>"
+            try:
+                self.ssh_request = {
+                    "address": str(ipaddress.IPv4Address(address)),
+                    "username": username,
+                }
+            except ipaddress.AddressValueError:
+                return "% Invalid IPv4 address"
             return ""
 
         # PING
@@ -470,6 +498,41 @@ class CLIParser:
                 self.config.lldp_enabled = False
                 return ""
             return "% Invalid input detected"
+
+        # SSH SERVER CONFIGURATION
+        if cmd == "ip" and len(parts) == 3 and parts[1].lower() == "domain-name":
+            domain = parts[2].lower()
+            if not domain or len(domain) > 253 or any(not label or len(label) > 63 for label in domain.split(".")):
+                return "% Invalid domain name"
+            self.config.domain_name = domain
+            return ""
+
+        if cmd == "username":
+            if len(parts) < 4 or parts[2].lower() not in ("secret", "password"):
+                return "% Usage: username <name> secret <password>"
+            username = parts[1]
+            password = " ".join(parts[3:])
+            if not username or not password:
+                return "% Username and password are required"
+            self.config.local_users[username] = hash_password(password)
+            return ""
+
+        if cmd == "crypto":
+            if len(parts) < 4 or [item.lower() for item in parts[1:4]] != ["key", "generate", "rsa"]:
+                return "% Usage: crypto key generate rsa [modulus <bits>]"
+            if not self.config.domain_name:
+                return "% Configure ip domain-name first"
+            bits = 1024
+            if len(parts) == 6 and parts[4].lower() == "modulus":
+                try:
+                    bits = int(parts[5])
+                except ValueError:
+                    return "% Invalid RSA modulus"
+            if bits < 512 or bits > 4096 or bits % 256:
+                return "% RSA modulus must be 512-4096 bits in 256-bit increments"
+            self.config.ssh_rsa_bits = bits
+            self.config.ssh_enabled = True
+            return f"% Simulated RSA key generated ({bits} bits). This is not real cryptography."
 
         # HOSTNAME
         if cmd == "hostname":
@@ -656,14 +719,22 @@ class CLIParser:
             return ""
 
         if cmd == "login":
-            vty["login"] = True
-            return ""
+            if len(parts) == 2 and parts[1].lower() == "local":
+                vty["login"] = True
+                vty["login_local"] = True
+                return ""
+            if len(parts) == 1:
+                vty["login"] = True
+                vty["login_local"] = False
+                return ""
+            return "% Invalid input detected"
 
         if cmd == "no" and len(parts) == 2:
             option = parts[1].lower()
 
             if option == "login":
                 vty["login"] = False
+                vty["login_local"] = False
                 return ""
 
             if option == "transport":
@@ -674,8 +745,8 @@ class CLIParser:
             if len(parts) == 3 and parts[1].lower() == "input":
                 protocol = parts[2].lower()
 
-                if protocol == "telnet":
-                    vty["transport_input"] = "telnet"
+                if protocol in ("telnet", "ssh", "all"):
+                    vty["transport_input"] = protocol
                     return ""
 
                 if protocol == "none":
@@ -1018,6 +1089,12 @@ class CLIParser:
             lines.append(
                 f"ip default-gateway {self.config.default_gateway}"
             )
+        if self.config.domain_name:
+            lines.append(f"ip domain-name {self.config.domain_name}")
+        for username in self.config.local_users:
+            lines.append(f"username {username} secret <configured>")
+        if self.config.ssh_rsa_bits:
+            lines.append(f"! Simulated RSA key: {self.config.ssh_rsa_bits} bits")
 
         for route in self.config.static_routes:
             lines.append(
@@ -1076,7 +1153,7 @@ class CLIParser:
             lines.append(" secret <encrypted>")
 
         if vty.get("login"):
-            lines.append(" login")
+            lines.append(" login local" if vty.get("login_local") else " login")
         else:
             lines.append(" no login")
 
@@ -1087,6 +1164,18 @@ class CLIParser:
         lines.append("!")
 
         return "\n".join(lines)
+
+    def show_ip_ssh(self):
+        if not self.config.ssh_enabled or not self.config.ssh_rsa_bits:
+            return "% SSH is disabled (RSA keys are not generated)"
+        return (
+            "SSH Enabled - version 2.0 (simulated)\n"
+            f"RSA key size: {self.config.ssh_rsa_bits} bits\n"
+            "Authentication: local username/password"
+        )
+
+    def show_ssh(self):
+        return "No active SSH sessions (educational simulation)"
 
     # ==================================================
     # SHOW STARTUP CONFIGURATION
@@ -1119,6 +1208,12 @@ class CLIParser:
                 lines.append(
                     f"ip default-gateway {gateway}"
                 )
+            if data.get("domain_name"):
+                lines.append(f"ip domain-name {data.get('domain_name')}")
+            for username in data.get("local_users", {}):
+                lines.append(f"username {username} secret <configured>")
+            if data.get("ssh_rsa_bits"):
+                lines.append(f"! Simulated RSA key: {data.get('ssh_rsa_bits')} bits")
 
             for route in data.get("static_routes", []):
                 lines.append(
@@ -1181,7 +1276,7 @@ class CLIParser:
                 lines.append(" secret <encrypted>")
 
             if vty.get("login"):
-                lines.append(" login")
+                lines.append(" login local" if vty.get("login_local") else " login")
             else:
                 lines.append(" no login")
 
