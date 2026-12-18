@@ -146,18 +146,21 @@ class TerminalWindow(QDialog):
         console = getattr(self.config, "console", {})
 
         if console.get("login"):
-            self.console_auth = {
-                "password": console.get("password"),
-                "attempts": 0,
-            }
-            self.input.setEchoMode(QLineEdit.EchoMode.Password)
-
-            if self.console_auth["password"]:
-                self.output.insertPlainText("Password: ")
+            if console.get("login_local"):
+                self.console_auth = {
+                    "mode": "local",
+                    "username": None,
+                    "attempts": 0,
+                }
+                self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+                self.output.insertPlainText("Username: ")
             else:
-                self.output.insertPlainText(
-                    "% Console login is enabled but no password is configured.\n"
-                )
+                self.console_auth = {
+                    "mode": "password",
+                    "password": console.get("password"),
+                    "attempts": 0,
+                }
+                self.input.setEchoMode(QLineEdit.EchoMode.Password)
                 self.output.insertPlainText("Password: ")
         else:
             self.show_prompt()
@@ -263,23 +266,63 @@ class TerminalWindow(QDialog):
 
         self.show_prompt()
 
-    def _handle_console_auth(self, password):
-        if verify_password(password, self.console_auth["password"]):
-            self.console_auth = None
-            self.input.setEchoMode(QLineEdit.EchoMode.Normal)
-            self.output.insertPlainText("\n")
-            self.show_prompt()
-            return
+    def _handle_console_auth(self, value):
+        auth = self.console_auth
 
-        self.console_auth["attempts"] += 1
-        self.output.insertPlainText("\n% Access denied.\n")
+        if auth["mode"] == "local":
+            if auth["username"] is None:
+                if value not in self.config.local_users:
+                    auth["attempts"] += 1
+                    self.output.insertPlainText("\\n% Invalid username.\\n")
 
-        if self.console_auth["attempts"] >= 3:
-            self.output.insertPlainText("Too many failed attempts. Console closed.\n")
+                    if auth["attempts"] >= 3:
+                        self.output.insertPlainText(
+                            "Too many failed attempts. Console closed.\\n"
+                        )
+                        self.reject()
+                        return
+
+                    self.output.insertPlainText("Username: ")
+                    return
+
+                auth["username"] = value
+                self.input.setEchoMode(QLineEdit.EchoMode.Password)
+                self.output.insertPlainText("\\nPassword: ")
+                return
+
+            stored_hash = self.config.local_users.get(auth["username"])
+
+            if stored_hash and verify_password(value, stored_hash):
+                self.console_auth = None
+                self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+                self.output.insertPlainText("\\n")
+                self.show_prompt()
+                return
+
+        else:
+            if auth["password"] and verify_password(value, auth["password"]):
+                self.console_auth = None
+                self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+                self.output.insertPlainText("\\n")
+                self.show_prompt()
+                return
+
+        auth["attempts"] += 1
+        self.output.insertPlainText("\\n% Access denied.\\n")
+
+        if auth["attempts"] >= 3:
+            self.output.insertPlainText(
+                "Too many failed attempts. Console closed.\\n"
+            )
             self.reject()
             return
 
-        self.output.insertPlainText("Password: ")
+        if auth["mode"] == "local":
+            auth["username"] = None
+            self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+            self.output.insertPlainText("Username: ")
+        else:
+            self.output.insertPlainText("Password: ")
 
     def _start_ssh(self, destination_ip, username=None):
         try:

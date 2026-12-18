@@ -1,6 +1,7 @@
 import ipaddress
 import json
 
+from src.cli.command_resolver import CommandResolver
 from src.security.passwords import hash_password, verify_password
 
 
@@ -38,6 +39,28 @@ class CLIParser:
         parts = command.split()
         cmd = parts[0].lower()
         mode = self.config.mode
+
+        resolve_mode = mode
+        resolve_parts = parts
+
+        if mode in ("config", "interface") and cmd == "do":
+            resolve_mode = "privileged"
+            resolve_parts = parts[1:]
+
+        resolved, error = CommandResolver.resolve(
+            resolve_parts, resolve_mode
+        )
+
+        if error:
+            return error
+
+        if mode in ("config", "interface") and cmd == "do":
+            parts = ["do"] + resolved
+        else:
+            parts = resolved
+
+        cmd = parts[0].lower()
+
 
         # DO COMMAND
         if mode in ("config", "interface") and cmd == "do":
@@ -437,6 +460,27 @@ class CLIParser:
             return "% Invalid input detected"
 
         if cmd == "no":
+            if len(parts) == 3 and parts[1].lower() == "username":
+                username = parts[2]
+
+                if username not in self.config.local_users:
+                    return "% Username not found"
+
+                console = self.config.console
+                vty = self.config.vty
+
+                local_login_enabled = (
+                    console.get("login") and console.get("login_local")
+                ) or (
+                    vty.get("login") and vty.get("login_local")
+                )
+
+                if len(self.config.local_users) == 1 and local_login_enabled:
+                    return "% Cannot delete the last local user while login local is enabled"
+
+                del self.config.local_users[username]
+                return ""
+
             if len(parts) == 5 and parts[1].lower() == "ip" and parts[2].lower() == "route":
                 if self.config.device_type != "Router":
                     return "% Static routes are supported only on Routers"
@@ -789,23 +833,40 @@ class CLIParser:
         if cmd == "password":
             if len(parts) < 2:
                 return "% Incomplete command"
+
             console["password"] = hash_password(" ".join(parts[1:]))
             return ""
 
         if cmd == "login":
-            console["login"] = True
-            return ""
+            if len(parts) == 2 and parts[1].lower() == "local":
+                console["login"] = True
+                console["login_local"] = True
+                return ""
 
-        if cmd == "no" and len(parts) == 2:
-            option = parts[1].lower()
+            if len(parts) == 1:
+                console["login"] = True
+                console["login_local"] = False
+                return ""
 
-            if option == "login":
+            return "% Invalid input detected"
+
+        if cmd == "no":
+            if len(parts) == 3 and parts[1].lower() == "login" and parts[2].lower() == "local":
                 console["login"] = False
+                console["login_local"] = False
                 return ""
 
-            if option == "password":
-                console["password"] = None
-                return ""
+            if len(parts) == 2:
+                option = parts[1].lower()
+
+                if option == "login":
+                    console["login"] = False
+                    console["login_local"] = False
+                    return ""
+
+                if option == "password":
+                    console["password"] = None
+                    return ""
 
         if cmd in ("exit", "end"):
             self.config.mode = (
@@ -815,10 +876,12 @@ class CLIParser:
 
         if cmd in ("help", "?"):
             return (
-                "password <password>\\n"
-                "login\\n"
-                "no login\\n"
-                "no password\\n"
+                "password <password>\n"
+                "login\n"
+                "login local\n"
+                "no login\n"
+                "no login local\n"
+                "no password\n"
                 "exit"
             )
 

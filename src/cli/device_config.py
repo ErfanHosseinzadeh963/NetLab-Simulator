@@ -26,6 +26,7 @@ class DeviceConfig:
         self.console = {
             "password": None,
             "login": False,
+            "login_local": False,
         }
 
         self.vty = {
