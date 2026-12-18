@@ -67,6 +67,8 @@ class DeviceConfig:
                 "enabled": False,
                 "lldp_transmit": True,
                 "lldp_receive": True,
+                "switchport_mode": "access",
+                "access_vlan": 1,
             }
 
         safe_name = re.sub(
@@ -223,6 +225,8 @@ class DeviceConfig:
                             "enabled",
                             "lldp_transmit",
                             "lldp_receive",
+                            "switchport_mode",
+                            "access_vlan",
                         )
                     })
 

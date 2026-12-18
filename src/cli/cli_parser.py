@@ -773,10 +773,24 @@ class CLIParser:
     def show_vlan_brief(self):
         if self.config.device_type != "Switch":
             return "% VLAN display is supported only on Switches"
-        lines = ["VLAN Name                             Status"]
-        lines.append("---- -------------------------------- ---------")
+        lines = [
+            "VLAN Name                             Status    Ports",
+            "---- -------------------------------- --------- --------------------",
+        ]
+
         for vlan_id, name in sorted(self.config.vlans.items()):
-            lines.append(f"{vlan_id:<4} {name:<32} active")
+            ports = [
+                port
+                for port, data in self.config.interfaces.items()
+                if data.get("access_vlan", 1) == vlan_id
+                and port.lower().startswith(("fastethernet", "gigabitethernet"))
+            ]
+
+            port_text = ", ".join(ports) if ports else ""
+            lines.append(
+                f"{vlan_id:<4} {name:<32} active    {port_text}"
+            )
+
         return "\\n".join(lines)
 
     def expand_line_command(self, parts):
@@ -1091,9 +1105,73 @@ class CLIParser:
                 "end"
             )
 
-        # SWITCHPORT COMMANDS
+        # SWITCHPORT ACCESS VLAN CONFIGURATION
         if cmd == "switchport":
-            return "% Switchport configuration is not implemented yet"
+            if self.config.device_type != "Switch":
+                return "% Switchport commands are supported only on Switches"
+
+            if interface_name.lower().startswith("vlan"):
+                return "% Switchport commands are not supported on VLAN interfaces"
+
+            if len(parts) == 3 and parts[1].lower() == "mode":
+                if parts[2].lower() != "access":
+                    return "% Only switchport mode access is currently supported"
+
+                interface["switchport_mode"] = "access"
+                return ""
+
+            if (
+                len(parts) == 4
+                and parts[1].lower() == "access"
+                and parts[2].lower() == "vlan"
+            ):
+                try:
+                    vlan_id = int(parts[3])
+                except ValueError:
+                    return "% Invalid VLAN ID"
+
+                if vlan_id not in self.config.vlans:
+                    return f"% VLAN {vlan_id} does not exist"
+
+                if not 1 <= vlan_id <= 4094:
+                    return "% VLAN ID must be between 1 and 4094"
+
+                interface["switchport_mode"] = "access"
+                interface["access_vlan"] = vlan_id
+                return ""
+
+            return (
+                "% Usage: switchport mode access | "
+                "switchport access vlan <1-4094>"
+            )
+
+        # NO SWITCHPORT CONFIGURATION
+        if cmd == "no" and len(parts) == 4 and (
+            parts[1].lower() == "switchport"
+            and parts[2].lower() == "access"
+            and parts[3].lower() == "vlan"
+        ):
+            interface["access_vlan"] = 1
+            return "% Usage: no switchport access vlan <VLAN-ID>"
+
+        if (
+            cmd == "no"
+            and len(parts) == 5
+            and parts[1].lower() == "switchport"
+            and parts[2].lower() == "access"
+            and parts[3].lower() == "vlan"
+        ):
+            try:
+                vlan_id = int(parts[4])
+            except ValueError:
+                return "% Invalid VLAN ID"
+
+            if interface.get("access_vlan", 1) != vlan_id:
+                return "% VLAN assignment does not match"
+
+            interface["access_vlan"] = 1
+            return ""
+
 
         return "% Invalid input detected"
 
@@ -1250,6 +1328,12 @@ class CLIParser:
                     f"{interface['subnet_mask']}"
                 )
 
+            if interface.get("switchport_mode") == "access":
+                lines.append(" switchport mode access")
+                access_vlan = interface.get("access_vlan", 1)
+                if access_vlan != 1:
+                    lines.append(f" switchport access vlan {access_vlan}")
+
             if interface.get("enabled"):
                 lines.append(" no shutdown")
             else:
@@ -1371,6 +1455,14 @@ class CLIParser:
                         f" ip address {interface['ip_address']} "
                         f"{interface.get('subnet_mask')}"
                     )
+
+                if interface.get("switchport_mode") == "access":
+                    lines.append(" switchport mode access")
+                    access_vlan = interface.get("access_vlan", 1)
+                    if access_vlan != 1:
+                        lines.append(
+                            f" switchport access vlan {access_vlan}"
+                        )
 
                 lines.append(
                     " no shutdown"
