@@ -103,6 +103,8 @@ class CLIParser:
             return self.execute_console(
                 self.expand_line_command(parts)
             )
+        if mode == "vlan":
+            return self.execute_vlan(parts)
 
         return "% Invalid input detected"
 
@@ -349,7 +351,9 @@ class CLIParser:
                 return "% Invalid input detected"
 
             if sub == "vlan":
-                return "% VLAN display is not implemented yet"
+                if len(parts) >= 3 and parts[2].lower() == "brief":
+                    return self.show_vlan_brief()
+                return "% Usage: show vlan brief"
 
             if sub == "interfaces":
                 return "% Interface status display is not implemented yet"
@@ -451,6 +455,37 @@ class CLIParser:
             return "% Incomplete command"
 
         cmd = parts[0].lower()
+
+        # VLAN CONFIGURATION
+        if cmd == "vlan":
+            if self.config.device_type != "Switch":
+                return "% VLAN configuration is supported only on Switches"
+            if len(parts) != 2:
+                return "% Usage: vlan <1-4094>"
+            try:
+                vlan_id = int(parts[1])
+            except ValueError:
+                return "% Invalid VLAN ID"
+            if not 1 <= vlan_id <= 4094:
+                return "% VLAN ID must be between 1 and 4094"
+            self.config.vlans.setdefault(vlan_id, f"VLAN{vlan_id}")
+            self.config.current_vlan = vlan_id
+            self.config.mode = "vlan"
+            return ""
+
+        if cmd == "no" and len(parts) == 3 and parts[1].lower() == "vlan":
+            if self.config.device_type != "Switch":
+                return "% VLAN configuration is supported only on Switches"
+            try:
+                vlan_id = int(parts[2])
+            except ValueError:
+                return "% Invalid VLAN ID"
+            if vlan_id == 1:
+                return "% Default VLAN 1 cannot be deleted"
+            if vlan_id not in self.config.vlans:
+                return "% VLAN not found"
+            del self.config.vlans[vlan_id]
+            return ""
 
         # CDP CONFIGURATION
         if cmd == "cdp":
@@ -710,6 +745,39 @@ class CLIParser:
             )
 
         return "% Invalid input detected"
+
+    def execute_vlan(self, parts):
+        if not parts:
+            return "% Incomplete command"
+        cmd = parts[0].lower()
+        vlan_id = self.config.current_vlan
+        if vlan_id not in self.config.vlans:
+            self.config.mode = "config"
+            return "% VLAN not found"
+        if cmd == "name":
+            if len(parts) < 2:
+                return "% Usage: name <VLAN-name>"
+            name = " ".join(parts[1:])
+            if len(name) > 32:
+                return "% VLAN name cannot exceed 32 characters"
+            self.config.vlans[vlan_id] = name
+            return ""
+        if cmd in ("exit", "end"):
+            self.config.mode = "config" if cmd == "exit" else "privileged"
+            self.config.current_vlan = None
+            return ""
+        if cmd in ("help", "?"):
+            return "name <VLAN-name>\\nexit\\nend"
+        return "% Invalid input detected"
+
+    def show_vlan_brief(self):
+        if self.config.device_type != "Switch":
+            return "% VLAN display is supported only on Switches"
+        lines = ["VLAN Name                             Status"]
+        lines.append("---- -------------------------------- ---------")
+        for vlan_id, name in sorted(self.config.vlans.items()):
+            lines.append(f"{vlan_id:<4} {name:<32} active")
+        return "\\n".join(lines)
 
     def expand_line_command(self, parts):
         parts = list(parts)

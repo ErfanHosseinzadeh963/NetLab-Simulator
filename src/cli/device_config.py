@@ -13,6 +13,7 @@ class DeviceConfig:
         self.enable_secret = None
         self.mode = "user"
         self.current_interface = None
+        self.current_vlan = None
         self.auth_return_mode = "privileged"
         self.default_gateway = None
         self.domain_name = None
@@ -38,6 +39,7 @@ class DeviceConfig:
         }
 
         self.interfaces = {}
+        self.vlans = {1: "default"}
 
         if device_type == "Router":
             interface_names = [
@@ -95,6 +97,7 @@ class DeviceConfig:
             "console": self.console,
             "vty": self.vty,
             "interfaces": self.interfaces,
+            "vlans": {str(k): v for k, v in self.vlans.items()},
         }
 
     def save_startup_config(self):
@@ -190,6 +193,17 @@ class DeviceConfig:
                     vty_password
                 )
 
+            saved_vlans = data.get("vlans", {"1": "default"})
+            if isinstance(saved_vlans, dict):
+                self.vlans = {1: "default"}
+                for vlan_id, vlan_name in saved_vlans.items():
+                    try:
+                        vlan_id = int(vlan_id)
+                    except (TypeError, ValueError):
+                        continue
+                    if 1 <= vlan_id <= 4094 and isinstance(vlan_name, str):
+                        self.vlans[vlan_id] = vlan_name
+
             saved_interfaces = data.get("interfaces", {})
 
             for name, saved in saved_interfaces.items():
@@ -230,6 +244,8 @@ class DeviceConfig:
 
         if self.mode == "interface":
             return f"{self.hostname}(config-if)#"
+        if self.mode == "vlan":
+            return f"{self.hostname}(config-vlan)#"
 
         if self.mode in ("vty", "console"):
             return f"{self.hostname}(config-line)#"

@@ -35,6 +35,8 @@ class CommandResolver:
         ],
         "config": [
             ("hostname", "*"),
+            ("vlan", "*"),
+            ("no", "vlan", "*"),
             ("enable", "secret", "*"), ("secret", "*"),
             ("username", "*"),
             ("no", "username", "*"),
@@ -59,6 +61,9 @@ class CommandResolver:
             ("do", "show", "cdp", "neighbors"),
             ("do", "show", "lldp", "neighbors"),
             ("do", "ping", "*"),
+        ],
+        "vlan": [
+            ("name", "*"), ("exit",), ("end",), ("help",),
         ],
         "interface": [
             ("shutdown",), ("no", "shutdown"),
