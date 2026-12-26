@@ -10,6 +10,12 @@ class DeviceItem(QGraphicsItem):
         self.device_type = device_type
         self.name = name
         self.connections = []
+        import secrets
+        self.mac_address = '02:' + ':'.join(
+            f'{secrets.randbelow(256):02x}' for _ in range(5)
+        )
+        self.arp_cache = {}
+
 
         self.open_terminal_callback = None
 

@@ -63,12 +63,14 @@ class DeviceConfig:
             self.interfaces[name] = {
                 "ip_address": None,
                 "subnet_mask": None,
+                "mac_address": self._generate_mac(),
                 "description": "",
                 "enabled": False,
                 "lldp_transmit": True,
                 "lldp_receive": True,
                 "switchport_mode": "access",
                 "access_vlan": 1,
+                "trunk_allowed_vlans": [],
             }
 
         safe_name = re.sub(
@@ -84,6 +86,12 @@ class DeviceConfig:
         )
 
         self.load_startup_config()
+
+    @staticmethod
+    def _generate_mac():
+        import secrets
+        octets = [0x02] + [secrets.randbelow(256) for _ in range(5)]
+        return ":".join(f"{value:02x}" for value in octets)
 
     def to_dict(self):
         return {
@@ -221,12 +229,14 @@ class DeviceConfig:
                         for key in (
                             "ip_address",
                             "subnet_mask",
+                            "mac_address",
                             "description",
                             "enabled",
                             "lldp_transmit",
                             "lldp_receive",
                             "switchport_mode",
                             "access_vlan",
+                            "trunk_allowed_vlans",
                         )
                     })
 

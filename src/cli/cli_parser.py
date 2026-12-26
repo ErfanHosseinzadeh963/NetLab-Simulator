@@ -166,7 +166,9 @@ class CLIParser:
             "sw": "switchport",
             "mo": "mode",
             "acc": "access",
+            "tr": "trunk",
             "tru": "trunk",
+            "vl": "vlan",
         }
 
         for index, part in enumerate(parts):
@@ -191,6 +193,25 @@ class CLIParser:
             return parts
 
         first = parts[0].lower()
+
+        # Expand switchport abbreviations in interface mode.
+        switchport_aliases = {
+            "mo": "mode",
+            "acc": "access",
+            "tr": "trunk",
+            "tru": "trunk",
+            "al": "allowed",
+            "vl": "vlan",
+        }
+
+        if first == "switchport":
+            parts = [
+                parts[0],
+                *[
+                    switchport_aliases.get(item.lower(), item)
+                    for item in parts[1:]
+                ],
+            ]
 
         # In interface mode, sh means shutdown.
         if first in ("sh", "shut", "shutd"):
@@ -324,6 +345,13 @@ class CLIParser:
             ):
                 return self.show_ip_route()
 
+            if (
+                sub == "ip"
+                and len(parts) >= 3
+                and parts[2].lower() == "arp"
+            ):
+                return self.show_ip_arp()
+
             if sub == "cdp":
                 if len(parts) >= 3 and parts[2].lower() == "neighbors":
                     detail = (
@@ -356,7 +384,9 @@ class CLIParser:
                 return "% Usage: show vlan brief"
 
             if sub == "interfaces":
-                return "% Interface status display is not implemented yet"
+                if len(parts) >= 3 and parts[2].lower() == "trunk":
+                    return self.show_interfaces_trunk()
+                return "% Usage: show interfaces trunk"
 
             if sub == "mac":
                 return "% MAC address table is not implemented yet"
@@ -365,6 +395,12 @@ class CLIParser:
                 return "% Spanning Tree display is not implemented yet"
 
             return "% Invalid input detected"
+
+        # CLEAR ARP CACHE
+        if cmd == "clear":
+            if len(parts) == 2 and parts[1].lower() == "arp-cache":
+                return self.clear_arp_cache()
+            return "% Usage: clear arp-cache"
 
         # COPY RUNNING CONFIG STARTUP CONFIG
         if cmd == "copy":
@@ -770,6 +806,38 @@ class CLIParser:
             return "name <VLAN-name>\\nexit\\nend"
         return "% Invalid input detected"
 
+    def show_interfaces_trunk(self):
+        if self.config.device_type != "Switch":
+            return "% Trunk display is supported only on Switches"
+
+        lines = [
+            "Port                 Mode       Encapsulation  Status",
+            "-------------------- ---------- -------------- --------",
+        ]
+
+        found = False
+
+        for name, data in self.config.interfaces.items():
+            if data.get("switchport_mode") != "trunk":
+                continue
+
+            found = True
+            allowed = data.get("trunk_allowed_vlans", [])
+            vlan_text = (
+                ",".join(str(v) for v in allowed)
+                if allowed else "all"
+            )
+
+            lines.append(
+                f"{name:<20} trunk      802.1Q         trunking"
+            )
+            lines.append(f"  Allowed VLANs: {vlan_text}")
+
+        if not found:
+            return "No operational trunk ports."
+
+        return "\\n".join(lines)
+
     def show_vlan_brief(self):
         if self.config.device_type != "Switch":
             return "% VLAN display is supported only on Switches"
@@ -1059,6 +1127,28 @@ class CLIParser:
                 return ""
 
             if (
+                len(parts) == 3
+                and subcommand == "switchport"
+                and parts[2].lower() == "mode"
+            ):
+                interface["switchport_mode"] = "access"
+                interface["access_vlan"] = 1
+                interface["trunk_allowed_vlans"] = []
+                return ""
+
+            if (
+                len(parts) == 5
+                and subcommand == "switchport"
+                and parts[2].lower() == "trunk"
+                and parts[3].lower() == "allowed"
+                and parts[4].lower() == "vlan"
+            ):
+                if interface.get("switchport_mode") != "trunk":
+                    return "% Interface is not in trunk mode"
+                interface["trunk_allowed_vlans"] = []
+                return ""
+
+            if (
                 subcommand == "ip"
                 and len(parts) >= 3
                 and parts[2].lower() == "address"
@@ -1114,10 +1204,59 @@ class CLIParser:
                 return "% Switchport commands are not supported on VLAN interfaces"
 
             if len(parts) == 3 and parts[1].lower() == "mode":
-                if parts[2].lower() != "access":
-                    return "% Only switchport mode access is currently supported"
+                mode = parts[2].lower()
 
-                interface["switchport_mode"] = "access"
+                if mode == "access":
+                    interface["switchport_mode"] = "access"
+                    interface["trunk_allowed_vlans"] = []
+                    return ""
+
+                if mode == "trunk":
+                    interface["switchport_mode"] = "trunk"
+                    interface["trunk_allowed_vlans"] = []
+                    return ""
+
+                return "% Supported modes: access, trunk"
+
+            if (
+                len(parts) == 5
+                and parts[1].lower() == "trunk"
+                and parts[2].lower() == "allowed"
+                and parts[3].lower() == "vlan"
+            ):
+                if interface.get("switchport_mode") != "trunk":
+                    return "% Interface is not in trunk mode"
+
+                value = parts[4].lower()
+
+                if value == "all":
+                    interface["trunk_allowed_vlans"] = []
+                    return ""
+
+                try:
+                    vlan_ids = sorted({
+                        int(item) for item in value.split(",")
+                    })
+                except ValueError:
+                    return "% Invalid VLAN list"
+
+                if not vlan_ids or any(
+                    vlan_id < 1 or vlan_id > 4094
+                    for vlan_id in vlan_ids
+                ):
+                    return "% VLAN IDs must be between 1 and 4094"
+
+                missing = [
+                    vlan_id for vlan_id in vlan_ids
+                    if vlan_id not in self.config.vlans
+                ]
+
+                if missing:
+                    return "% VLAN does not exist: " + ", ".join(
+                        str(item) for item in missing
+                    )
+
+                interface["trunk_allowed_vlans"] = vlan_ids
                 return ""
 
             if (
@@ -1328,7 +1467,15 @@ class CLIParser:
                     f"{interface['subnet_mask']}"
                 )
 
-            if interface.get("switchport_mode") == "access":
+            if interface.get("switchport_mode") == "trunk":
+                lines.append(" switchport mode trunk")
+                allowed = interface.get("trunk_allowed_vlans", [])
+                if allowed:
+                    lines.append(
+                        " switchport trunk allowed vlan "
+                        + ",".join(str(v) for v in allowed)
+                    )
+            elif interface.get("switchport_mode") == "access":
                 lines.append(" switchport mode access")
                 access_vlan = interface.get("access_vlan", 1)
                 if access_vlan != 1:
@@ -1456,7 +1603,15 @@ class CLIParser:
                         f"{interface.get('subnet_mask')}"
                     )
 
-                if interface.get("switchport_mode") == "access":
+                if interface.get("switchport_mode") == "trunk":
+                    lines.append(" switchport mode trunk")
+                    allowed = interface.get("trunk_allowed_vlans", [])
+                    if allowed:
+                        lines.append(
+                            " switchport trunk allowed vlan "
+                            + ",".join(str(v) for v in allowed)
+                        )
+                elif interface.get("switchport_mode") == "access":
                     lines.append(" switchport mode access")
                     access_vlan = interface.get("access_vlan", 1)
                     if access_vlan != 1:
@@ -1548,6 +1703,47 @@ class CLIParser:
             f"Device type: {self.config.device_type}\n"
             "CLI Simulator"
         )
+
+    # ==================================================
+    # ARP TABLE
+    # ==================================================
+
+    def show_ip_arp(self):
+        device = getattr(self, "device", None)
+        if device is None:
+            return "% Device is not available."
+
+        cache = getattr(device, "arp_cache", {})
+        if not isinstance(cache, dict) or not cache:
+            return "No ARP entries found."
+
+        lines = [
+            "Protocol  Address          Hardware Addr      Type",
+        ]
+
+        for address, mac in sorted(
+            cache.items(),
+            key=lambda item: str(item[0]),
+        ):
+            lines.append(
+                f"Internet  {address!s:<16} "
+                f"{mac!s:<18} ARPA"
+            )
+
+        return "\\n".join(lines)
+
+    def clear_arp_cache(self):
+        device = getattr(self, "device", None)
+        if device is None:
+            return "% Device is not available."
+
+        cache = getattr(device, "arp_cache", None)
+        if not isinstance(cache, dict):
+            return "% ARP cache is not available."
+
+        count = len(cache)
+        cache.clear()
+        return f"ARP cache cleared. {count} entrie(s) deleted."
 
     # ==================================================
     # PING

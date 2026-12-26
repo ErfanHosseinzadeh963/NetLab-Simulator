@@ -50,17 +50,225 @@ class NetworkEngine:
         cli = getattr(device, "cli_config", None)
         return cli.default_gateway if cli else None
 
+    def _get_mac_for_ip(self, device, ip):
+        ip = IPv4Address(ip)
+
+        if device.device_type == "PC":
+            configs = self._get_ip_configs(device)
+            if any(interface.ip == ip for interface in configs):
+                mac = getattr(device, "mac_address", None)
+                if mac:
+                    return mac.lower()
+
+        cli = getattr(device, "cli_config", None)
+        if cli:
+            for data in cli.interfaces.values():
+                if data.get("ip_address") == str(ip):
+                    mac = data.get("mac_address")
+                    if mac:
+                        return mac.lower()
+
+        raise ValueError(
+            f"No MAC address found for {device.name} ({ip})."
+        )
+
+    def _resolve_arp(self, sender, target_ip, egress_interface=None):
+        target_ip = IPv4Address(target_ip)
+
+        cache = getattr(sender, "arp_cache", None)
+        if cache is None:
+            sender.arp_cache = {}
+            cache = sender.arp_cache
+
+        cache_key = str(target_ip)
+        if cache_key in cache:
+            return cache[cache_key]
+
+        path = self._find_l2_target(
+            sender,
+            target_ip,
+            egress_interface,
+        )
+        if not path:
+            raise ValueError(
+                f"ARP failed: {target_ip} is unreachable from {sender.name}."
+            )
+
+        target = path[-1]
+        target_mac = self._get_mac_for_ip(target, target_ip)
+
+        source_interface = None
+        cli = getattr(sender, "cli_config", None)
+
+        if egress_interface and cli:
+            data = cli.interfaces.get(egress_interface, {})
+            ip = data.get("ip_address")
+            mask = data.get("subnet_mask")
+            if ip and mask:
+                source_interface = IPv4Interface(f"{ip}/{mask}")
+
+        if source_interface is None:
+            source_interface = next(
+                (
+                    interface
+                    for interface in self._get_ip_configs(sender)
+                    if target_ip in interface.network
+                ),
+                None,
+            )
+
+        if source_interface is None:
+            raise ValueError(
+                f"No source interface for ARP on {sender.name}."
+            )
+
+        source_mac = self._get_mac_for_ip(
+            sender,
+            source_interface.ip,
+        )
+
+        request = {
+            "protocol": "ARP",
+            "type": "request",
+            "sender_ip": str(source_interface.ip),
+            "sender_mac": source_mac,
+            "target_ip": str(target_ip),
+        }
+
+        sender.last_arp_packet = request
+        sender.arp_requests_sent = getattr(
+            sender, "arp_requests_sent", 0
+        ) + 1
+
+        target.arp_cache = getattr(target, "arp_cache", {})
+        target.arp_cache[str(source_interface.ip)] = source_mac
+
+        reply = {
+            "protocol": "ARP",
+            "type": "reply",
+            "sender_ip": str(target_ip),
+            "sender_mac": target_mac,
+            "target_ip": str(source_interface.ip),
+            "target_mac": source_mac,
+        }
+
+        target.last_arp_packet = reply
+        target.arp_replies_sent = getattr(
+            target, "arp_replies_sent", 0
+        ) + 1
+
+        cache[cache_key] = target_mac
+        return target_mac
+
+    def _perform_arp_for_path(
+        self, path, destination_ip, source_interface
+    ):
+        destination_ip = IPv4Address(destination_ip)
+
+        for device in path[:-1]:
+            if device.device_type == "PC":
+                if destination_ip in source_interface.network:
+                    target_ip = destination_ip
+                else:
+                    gateway = self._get_gateway(device)
+                    if not gateway:
+                        raise ValueError(
+                            "Default gateway is not configured."
+                        )
+                    target_ip = IPv4Address(gateway)
+
+                self._resolve_arp(device, target_ip)
+                continue
+
+            if device.device_type != "Router":
+                continue
+
+            route = self._best_route(device, destination_ip)
+            if route is None:
+                raise ValueError(
+                    f"No route to {destination_ip} on {device.name}."
+                )
+
+            if route["type"] == "connected":
+                target_ip = destination_ip
+            else:
+                target_ip = IPv4Address(route["next_hop"])
+
+            interface_name = None
+            cli = getattr(device, "cli_config", None)
+
+            if cli:
+                for name, data in cli.interfaces.items():
+                    if (
+                        data.get("ip_address")
+                        == str(route["interface"].ip)
+                    ):
+                        interface_name = name
+                        break
+
+            self._resolve_arp(
+                device,
+                target_ip,
+                interface_name,
+            )
+
     @staticmethod
     def _neighbor(connection, device):
         return connection.neighbor_for(device)
 
+    @staticmethod
+    def _get_port_vlans(device, port):
+        """Return VLANs permitted on a switch port."""
+        if device.device_type != "Switch":
+            return None
+
+        cli = getattr(device, "cli_config", None)
+        interfaces = getattr(cli, "interfaces", {}) if cli else {}
+        data = interfaces.get(port, {}) if port else {}
+
+        mode = data.get("switchport_mode", "access")
+
+        if mode == "access":
+            try:
+                vlan_id = int(data.get("access_vlan", 1))
+            except (TypeError, ValueError):
+                return set()
+
+            if not 1 <= vlan_id <= 4094:
+                return set()
+
+            return {vlan_id}
+
+        if mode == "trunk":
+            allowed = data.get("trunk_allowed_vlans", [])
+
+            if not allowed:
+                vlans = getattr(cli, "vlans", {1: "default"})
+                return {
+                    int(vlan_id)
+                    for vlan_id in vlans
+                    if 1 <= int(vlan_id) <= 4094
+                }
+
+            try:
+                return {
+                    int(vlan_id)
+                    for vlan_id in allowed
+                    if 1 <= int(vlan_id) <= 4094
+                }
+            except (TypeError, ValueError):
+                return set()
+
+        return set()
+
     def _find_l2_target(self, start, target_ip, egress_interface=None):
-        """Find a target through switches without crossing another router."""
-        queue = deque([(start, [start])])
-        visited = {start}
+        """Find a Layer 2 path while enforcing access and trunk VLANs."""
+        target_ip = IPv4Address(target_ip)
+        queue = deque([(start, [start], None)])
+        visited = {(id(start), None)}
 
         while queue:
-            current, path = queue.popleft()
+            current, path, vlan_context = queue.popleft()
 
             for connection in current.connections:
                 if current is start and egress_interface:
@@ -70,10 +278,62 @@ class NetworkEngine:
 
                 neighbor = self._neighbor(connection, current)
 
-                if neighbor in visited:
+                if neighbor.device_type not in ("PC", "Switch", "Router"):
                     continue
 
-                if neighbor.device_type not in ("PC", "Switch", "Router"):
+                possible_vlans = None
+
+                if current.device_type == "Switch":
+                    current_port = connection.port_for(current)
+                    possible_vlans = self._get_port_vlans(
+                        current, current_port
+                    )
+
+                    if vlan_context is not None:
+                        possible_vlans = (
+                            possible_vlans & {vlan_context}
+                        )
+
+                    if not possible_vlans:
+                        continue
+
+                if neighbor.device_type == "Switch":
+                    neighbor_port = connection.port_for(neighbor)
+                    neighbor_vlans = self._get_port_vlans(
+                        neighbor, neighbor_port
+                    )
+
+                    if possible_vlans is not None:
+                        candidate_vlans = (
+                            possible_vlans & neighbor_vlans
+                        )
+                    else:
+                        candidate_vlans = neighbor_vlans
+
+                    if vlan_context is not None:
+                        candidate_vlans &= {vlan_context}
+
+                    for vlan_id in sorted(candidate_vlans):
+                        state = (id(neighbor), vlan_id)
+
+                        if state in visited:
+                            continue
+
+                        visited.add(state)
+                        queue.append((
+                            neighbor,
+                            path + [neighbor],
+                            vlan_id,
+                        ))
+
+                    continue
+
+                if (
+                    current.device_type == "Switch"
+                    and vlan_context is not None
+                    and possible_vlans is not None
+                    and vlan_context not in possible_vlans
+                ):
                     continue
 
                 new_path = path + [neighbor]
@@ -81,10 +341,6 @@ class NetworkEngine:
                 for interface in self._get_ip_configs(neighbor):
                     if interface.ip == target_ip:
                         return new_path
-
-                if neighbor.device_type == "Switch":
-                    visited.add(neighbor)
-                    queue.append((neighbor, new_path))
 
         return None
 
@@ -398,6 +654,12 @@ class NetworkEngine:
 
         path = self._build_path(
             source,
+            destination_ip,
+            source_interface,
+        )
+
+        self._perform_arp_for_path(
+            path,
             destination_ip,
             source_interface,
         )
