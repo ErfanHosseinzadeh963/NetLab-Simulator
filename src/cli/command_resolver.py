@@ -18,6 +18,7 @@ class CommandResolver:
             ("show", "running-config"),
             ("show", "startup-config"),
             ("show", "interfaces"),
+            ("show", "interfaces", "trunk"),
             ("show", "ip", "interface", "brief"),
             ("show", "ip", "route"),
             ("show", "ip", "ssh"),
