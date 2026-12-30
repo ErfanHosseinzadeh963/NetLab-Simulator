@@ -1498,7 +1498,7 @@ class CLIParser:
 
     def show_ip_route(self):
         lines = [
-            "Codes: C - Connected, S - Static",
+            "Codes: C - Connected, S - Static, R - RIP",
             "",
             "Gateway of last resort is not set",
             "",
@@ -1520,9 +1520,7 @@ class CLIParser:
                 network = ipaddress.IPv4Interface(
                     f"{ip}/{mask}"
                 ).network
-
                 connected.append((network, name, ip))
-
             except ValueError:
                 continue
 
@@ -1538,20 +1536,38 @@ class CLIParser:
             try:
                 network = ipaddress.IPv4Network(
                     f"{route['network']}/{route['mask']}",
-                    strict=False
+                    strict=False,
                 )
-
                 lines.append(
                     f"S    {network} [1/0] via {route['next_hop']}"
                 )
-
-            except (ValueError, KeyError):
+            except (ValueError, KeyError, TypeError):
                 continue
 
-        if not connected and not self.config.static_routes:
+        rip_routes = []
+        device = getattr(self, "device", None)
+        engine = getattr(self, "network_engine", None)
+
+        if device is not None and engine is not None:
+            rip_routes = engine._rip_routes(device)
+
+        for route in sorted(
+            rip_routes,
+            key=lambda item: (
+                int(item["network"].network_address),
+                item["network"].prefixlen,
+            ),
+        ):
+            lines.append(
+                f"R    {route['network']} "
+                f"[{route['administrative_distance']}/{route['metric']}] "
+                f"via {route['next_hop']}"
+            )
+
+        if not connected and not self.config.static_routes and not rip_routes:
             lines.append("% No routes in routing table")
 
-        return "\\n".join(lines)
+        return "\n".join(lines)
 
     def show_running_config(self):
         lines = [
@@ -1580,6 +1596,14 @@ class CLIParser:
                 f"ip route {route['network']} "
                 f"{route['mask']} {route['next_hop']}"
             )
+
+        rip = getattr(self.config, "rip", {})
+        if rip.get("enabled"):
+            lines.extend(["!", "router rip", " version 2"])
+            for network in rip.get("networks", []):
+                lines.append(f" network {network}")
+            if not rip.get("auto_summary", True):
+                lines.append(" no auto-summary")
 
         for name, interface in self.config.interfaces.items():
             lines.extend([
