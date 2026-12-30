@@ -81,6 +81,9 @@ class CLIParser:
                 self.expand_command(parts)
             )
 
+        if mode == "router":
+            return self.execute_router(parts)
+
         if mode == "config":
             expanded = self.expand_command(parts)
 
@@ -263,20 +266,44 @@ class CLIParser:
 
         if cmd in ("help", "?"):
             return (
-                "Commands:\n"
-                "enable / en\n"
-                "show version / sh ver\n"
+                "Available commands:\n"
+                "configure terminal / conf t\n"
+                "show running-config / sh run\n"
+                "show startup-config / sh start\n"
+                "show ip interface brief / sh ip int br\n"
+                "show ip route / sh ip ro\n"
+                "show vlan brief / sh vlan br\n"
+                "copy running-config startup-config\n"
+                "ping <IP-address>\n"
+                "write memory / wr\n"
+                "disable\n"
                 "exit"
             )
-
-        if cmd == "exit":
-            return "Session closed"
 
         return "% Invalid input detected"
 
     # ==================================================
     # PRIVILEGED MODE
     # ==================================================
+
+    def show_ip_protocols(self):
+        rip = self.config.rip
+
+        if not rip["enabled"]:
+            return "Routing Protocol is not enabled."
+
+        lines = [
+            'Routing Protocol is "rip"',
+            "  Sending updates every 30 seconds",
+            "  Invalid after 180 seconds, hold down 180, flushed after 240",
+            "  Default version control: send version 2, receive version 2",
+            "  Automatic network summarization is "
+            + ("enabled" if rip["auto_summary"] else "disabled"),
+            "  Routing for Networks:",
+        ]
+
+        lines.extend(f"    {network}" for network in rip["networks"])
+        return "\n".join(lines)
 
     def execute_privileged(self, parts):
         if not parts:
@@ -338,6 +365,13 @@ class CLIParser:
                 return self.show_ip_interface_brief()
 
             # Recognized commands not implemented yet
+            if (
+                sub == "ip"
+                and len(parts) >= 3
+                and parts[2].lower() == "protocols"
+            ):
+                return self.show_ip_protocols()
+
             if (
                 sub == "ip"
                 and len(parts) >= 3
@@ -466,17 +500,17 @@ class CLIParser:
 
         if cmd in ("help", "?"):
             return (
-                "Available commands:\n"
-                "configure terminal / conf t\n"
-                "show running-config / sh run\n"
-                "show startup-config / sh start\n"
-                "show ip interface brief / sh ip int br\n"
-                "show ip route / sh ip ro\n"
-                "show vlan brief / sh vlan br\n"
-                "copy running-config startup-config\n"
-                "ping <IP-address>\n"
-                "write memory / wr\n"
-                "disable\n"
+                "Available commands:\\n"
+                "show running-config / sh run\\n"
+                "show startup-config / sh start\\n"
+                "show ip route / sh ip ro\\n"
+                "show ip protocols / sh ip protocols\\n"
+                "show ip arp / sh ip arp\\n"
+                "show vlan brief / sh vlan br\\n"
+                "copy running-config startup-config\\n"
+                "ping <IP-address>\\n"
+                "write memory / wr\\n"
+                "disable\\n"
                 "exit"
             )
 
@@ -486,11 +520,108 @@ class CLIParser:
     # GLOBAL CONFIGURATION MODE
     # ==================================================
 
+    def execute_router(self, parts):
+        cmd = parts[0].lower()
+
+        rip = self.config.rip
+
+        if cmd == "exit":
+            self.config.mode = "config"
+            return ""
+
+        if cmd == "end":
+            self.config.mode = "privileged"
+            return ""
+
+        if cmd == "version":
+            if len(parts) != 2 or parts[1] != "2":
+                return "% RIP version 2 is supported."
+            rip["version"] = 2
+            return ""
+
+        if cmd == "network":
+            if len(parts) != 2:
+                return "% Incomplete command"
+
+            try:
+                from ipaddress import IPv4Network
+                network = IPv4Network(parts[1], strict=False)
+            except ValueError:
+                return "% Invalid IPv4 network."
+
+            value = str(network)
+            if value not in rip["networks"]:
+                rip["networks"].append(value)
+
+            rip["enabled"] = True
+            return ""
+
+        if cmd == "no" and len(parts) >= 2:
+            if parts[1] == "network":
+                if len(parts) != 3:
+                    return "% Incomplete command"
+
+                try:
+                    from ipaddress import IPv4Network
+                    value = str(IPv4Network(parts[2], strict=False))
+                except ValueError:
+                    return "% Invalid IPv4 network."
+
+                rip["networks"] = [
+                    item for item in rip["networks"]
+                    if item != value
+                ]
+                return ""
+
+            if parts[1] == "auto-summary":
+                rip["auto_summary"] = False
+                return ""
+
+        if cmd == "auto-summary":
+            rip["auto_summary"] = True
+            return ""
+
+        if cmd == "help" or cmd == "?":
+            return (
+                "version 2\\n"
+                "network <IPv4-network>\\n"
+                "no network <IPv4-network>\\n"
+                "no auto-summary\\n"
+                "auto-summary\\n"
+                "exit\\nend"
+            )
+
+        return "% Invalid input detected"
+
     def execute_config(self, parts):
         if not parts:
             return "% Incomplete command"
 
         cmd = parts[0].lower()
+
+        if cmd == "router":
+            if (
+                len(parts) == 2
+                and parts[1].lower() == "rip"
+                and self.config.device_type == "Router"
+            ):
+                self.config.rip["enabled"] = True
+                self.config.mode = "router"
+                return ""
+            return "% Invalid input detected"
+
+        if cmd == "no" and len(parts) == 3 and (
+            parts[1].lower() == "router"
+            and parts[2].lower() == "rip"
+        ):
+            self.config.rip = {
+                "enabled": False,
+                "version": 2,
+                "networks": [],
+                "auto_summary": True,
+            }
+            return ""
+
 
         # VLAN CONFIGURATION
         if cmd == "vlan":

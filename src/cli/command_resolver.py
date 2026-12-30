@@ -33,8 +33,12 @@ class CommandResolver:
             ("show", "mac", "address-table"),
             ("show", "spanning-tree"),
             ("telnet", "*"), ("ssh", "*"),
+            ("show", "ip", "protocols"),
         ],
         "config": [
+            ("router", "rip"),
+            ("no", "router", "rip"),
+            ("do", "show", "ip", "protocols"),
             ("hostname", "*"),
             ("vlan", "*"),
             ("no", "vlan", "*"),
@@ -62,6 +66,14 @@ class CommandResolver:
             ("do", "show", "cdp", "neighbors"),
             ("do", "show", "lldp", "neighbors"),
             ("do", "ping", "*"),
+        ],
+        "router": [
+            ("version", "2"),
+            ("network", "*"),
+            ("no", "network", "*"),
+            ("no", "auto-summary"),
+            ("auto-summary",),
+            ("exit",), ("end",), ("help",),
         ],
         "vlan": [
             ("name", "*"), ("exit",), ("end",), ("help",),

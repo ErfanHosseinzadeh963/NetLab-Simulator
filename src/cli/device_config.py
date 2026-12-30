@@ -24,6 +24,14 @@ class DeviceConfig:
         # Static routing table
         self.static_routes = []
 
+        # RIP v2 configuration
+        self.rip = {
+            "enabled": False,
+            "version": 2,
+            "networks": [],
+            "auto_summary": True,
+        }
+
         self.console = {
             "password": None,
             "login": False,
@@ -104,6 +112,7 @@ class DeviceConfig:
             "ssh_enabled": self.ssh_enabled,
             "local_users": self.local_users,
             "static_routes": self.static_routes,
+            "rip": self.rip,
             "console": self.console,
             "vty": self.vty,
             "interfaces": self.interfaces,
@@ -183,6 +192,21 @@ class DeviceConfig:
                     )
                 ]
 
+            saved_rip = data.get("rip", {})
+            if isinstance(saved_rip, dict):
+                networks = saved_rip.get("networks", [])
+                if isinstance(networks, list):
+                    self.rip = {
+                        "enabled": bool(saved_rip.get("enabled", False)),
+                        "version": 2,
+                        "networks": list(dict.fromkeys(
+                            str(item) for item in networks
+                        )),
+                        "auto_summary": bool(
+                            saved_rip.get("auto_summary", True)
+                        ),
+                    }
+
             self.console.update(data.get("console", {}))
 
             console_password = self.console.get("password")
@@ -255,6 +279,9 @@ class DeviceConfig:
 
         if self.mode == "config":
             return f"{self.hostname}(config)#"
+
+        if self.mode == "router":
+            return f"{self.hostname}(config-router)#"
 
         if self.mode == "interface":
             return f"{self.hostname}(config-if)#"

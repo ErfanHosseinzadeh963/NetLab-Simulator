@@ -383,8 +383,160 @@ class NetworkEngine:
 
         return None
 
+    def _topology_devices(self, start):
+        """Return all devices reachable through physical connections."""
+        queue = deque([start])
+        visited = {start}
+        devices = []
+
+        while queue:
+            current = queue.popleft()
+            devices.append(current)
+
+            for connection in current.connections:
+                neighbor = self._neighbor(connection, current)
+
+                if neighbor in visited:
+                    continue
+
+                if neighbor.device_type not in ("PC", "Switch", "Router"):
+                    continue
+
+                visited.add(neighbor)
+                queue.append(neighbor)
+
+        return devices
+
+    def _rip_enabled(self, router):
+        cli = getattr(router, "cli_config", None)
+        rip = getattr(cli, "rip", {}) if cli else {}
+        return bool(rip.get("enabled"))
+
+    def _rip_advertised_networks(self, router):
+        """Return connected networks enabled for RIP advertisement."""
+        cli = getattr(router, "cli_config", None)
+        rip = getattr(cli, "rip", {}) if cli else {}
+
+        if not rip.get("enabled"):
+            return []
+
+        configured = []
+
+        for item in rip.get("networks", []):
+            try:
+                configured.append(IPv4Network(item, strict=False))
+            except (ValueError, TypeError):
+                continue
+
+        advertised = []
+
+        for interface in self._get_ip_configs(router):
+            if any(interface.ip in network for network in configured):
+                advertised.append(interface.network)
+
+        return list(dict.fromkeys(advertised))
+
+    def _rip_neighbors(self, router, routers):
+        """Find directly connected RIP routers and their next-hop addresses."""
+        neighbors = []
+
+        for connection in router.connections:
+            neighbor = self._neighbor(connection, router)
+
+            if neighbor not in routers or not self._rip_enabled(neighbor):
+                continue
+
+            port = connection.port_for(router)
+            cli = getattr(router, "cli_config", None)
+            interface_name = port if cli and port in cli.interfaces else None
+
+            for local_interface in self._get_ip_configs(router):
+                if interface_name and cli.interfaces[interface_name].get(
+                    "ip_address"
+                ) != str(local_interface.ip):
+                    continue
+
+                for remote_interface in self._get_ip_configs(neighbor):
+                    if remote_interface.ip not in local_interface.network:
+                        continue
+
+                    path = self._find_l2_target(
+                        router,
+                        remote_interface.ip,
+                        interface_name,
+                    )
+
+                    if path and path[-1] is neighbor:
+                        neighbors.append((
+                            neighbor,
+                            remote_interface.ip,
+                            local_interface,
+                        ))
+                        break
+
+        return neighbors
+
+    def _rip_routes(self, router):
+        """Calculate RIP routes using shortest-path propagation."""
+        if not self._rip_enabled(router):
+            return []
+
+        routers = {
+            device
+            for device in self._topology_devices(router)
+            if device.device_type == "Router"
+            and self._rip_enabled(device)
+        }
+
+        if router not in routers:
+            return []
+
+        # Each state contains router, metric, first next hop and egress.
+        queue = deque([(router, 0, None, None)])
+        best = {router: 0}
+        routes = []
+
+        while queue:
+            current, metric, first_hop, first_egress = queue.popleft()
+
+            for network in self._rip_advertised_networks(current):
+                if current is router:
+                    continue
+
+                if metric <= 15:
+                    routes.append({
+                        "type": "rip",
+                        "network": network,
+                        "interface": first_egress,
+                        "next_hop": first_hop,
+                        "metric": metric,
+                        "administrative_distance": 120,
+                    })
+
+            for neighbor, neighbor_ip, local_interface in (
+                self._rip_neighbors(current, routers)
+            ):
+                new_metric = metric + 1
+
+                if new_metric > 15:
+                    continue
+
+                if new_metric >= best.get(neighbor, 16):
+                    continue
+
+                best[neighbor] = new_metric
+
+                queue.append((
+                    neighbor,
+                    new_metric,
+                    neighbor_ip if current is router else first_hop,
+                    local_interface if current is router else first_egress,
+                ))
+
+        return routes
+
     def _best_route(self, router, destination_ip):
-        """Return the longest-prefix matching connected or static route."""
+        """Return the best matching connected, static or RIP route."""
         candidates = []
 
         for interface in self._get_ip_configs(router):
@@ -394,6 +546,8 @@ class NetworkEngine:
                     "network": interface.network,
                     "interface": interface,
                     "next_hop": None,
+                    "administrative_distance": 0,
+                    "metric": 0,
                 })
 
         cli = getattr(router, "cli_config", None)
@@ -429,14 +583,24 @@ class NetworkEngine:
                     "network": network,
                     "interface": egress,
                     "next_hop": next_hop,
+                    "administrative_distance": 1,
+                    "metric": 0,
                 })
+
+        for route in self._rip_routes(router):
+            if destination_ip in route["network"]:
+                candidates.append(route)
 
         if not candidates:
             return None
 
-        return max(
+        return min(
             candidates,
-            key=lambda item: item["network"].prefixlen,
+            key=lambda item: (
+                -item["network"].prefixlen,
+                item["administrative_distance"],
+                item["metric"],
+            ),
         )
 
     def _route_from_router(self, router, destination_ip, visited):
